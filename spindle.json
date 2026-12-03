@@ -1,0 +1,13 @@
+{
+  "version": "0.1.0",
+  "name": "Ledger",
+  "identifier": "ledger",
+  "author": "Doomgus",
+  "github": "https://github.com/Doomgus/extension-test",
+  "homepage": "https://github.com/Doomgus/extension-test",
+  "description": "Delta-based GM's Notebook and Bonds tracker: the model writes only changes, the extension compiles one Current Info block, hides old tracker blocks from the prompt, and rolls back cleanly on swipe, edit or delete.",
+  "permissions": ["interceptor", "chats", "ui_panels"],
+  "entry_backend": "dist/backend.js",
+  "entry_frontend": "dist/frontend.js",
+  "minimum_lumiverse_version": "0.6.0"
+}

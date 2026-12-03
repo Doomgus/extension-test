@@ -1,0 +1,142 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import type { LlmMessageDTO } from "lumiverse-spindle-types";
+
+/**
+ * Minimal mock Lumiverse host: a backend `spindle` global with an in-memory
+ * chat, storage and event bus, plus a frontend ctx with a drawer tab.
+ */
+type Handler = (payload: unknown, userId?: string) => unknown;
+
+const chat: Array<{ id: string; index_in_chat: number; content: string }> = [];
+const storage = new Map<string, unknown>();
+const events = new Map<string, Handler[]>();
+const toFrontend: unknown[] = [];
+let interceptor: ((m: LlmMessageDTO[], ctx: any) => Promise<any>) | null = null;
+let frontendHandler: Handler | null = null;
+
+const delta = (...lines: string[]) => `Prose.\n<details><summary>📓 Δ</summary>\n${lines.join("<br>\n")}\n</details>`;
+
+(globalThis as any).spindle = {
+  host: { capabilities: {} },
+  registerInterceptor: (h: any) => { interceptor = h; return () => {}; },
+  onFrontendMessage: (h: Handler) => { frontendHandler = h; return () => {}; },
+  sendToFrontend: (p: unknown) => toFrontend.push(p),
+  on: (e: string, h: Handler) => { events.set(e, [...(events.get(e) ?? []), h]); return () => {}; },
+  chat: { getMessages: async () => chat.map((m) => ({ ...m, is_user: false })) },
+  userStorage: {
+    getJson: async (p: string, o: any) => (storage.has(p) ? storage.get(p) : o?.fallback),
+    setJson: async (p: string, v: unknown) => void storage.set(p, v),
+  },
+};
+
+beforeAll(async () => {
+  await import("../src/backend");
+});
+
+function setChat(...contents: string[]) {
+  chat.length = 0;
+  contents.forEach((content, i) => chat.push({ id: `m${i}`, index_in_chat: i, content }));
+}
+
+const history = (): LlmMessageDTO[] => [
+  { role: "system", content: "preset <details><summary>Spoiler</summary>keep</details>" },
+  ...chat.map((m, i) => ({ role: (i % 2 ? "assistant" : "user") as "assistant" | "user", content: m.content, __isChatHistory: true, sourceMessageId: m.id })),
+];
+
+const ctx = (extra: object = {}) => ({ userId: "u", chatId: "c", generationType: "normal", isDryRun: false, ...extra });
+
+describe("backend interceptor", () => {
+  test("strips old blocks and injects one Current Info block", async () => {
+    setChat("hi", delta("+T Find the ledger"), "go", delta("~T1 Ledger found", "B Elen↔JohDav s+2"), "and?");
+    const res = await interceptor!(history(), ctx());
+    const hist = res.messages.filter((m: LlmMessageDTO) => m.__isChatHistory).map((m: LlmMessageDTO) => m.content as string);
+    expect(hist.filter((t: string) => t.includes("📓 Δ</summary>"))).toHaveLength(0);
+    expect(hist).toHaveLength(5);
+    expect(res.messages[0].content).toContain("keep");
+    const info = res.messages[res.breakdown[0].messageIndex];
+    expect(info.role).toBe("system");
+    expect(info.content).toContain("T1 Ledger found");
+    expect(info.content).toContain("Elen↔JohDav 0/2/0");
+    // depth 1: just before the latest chat turn
+    expect(res.breakdown[0].messageIndex).toBe(res.messages.length - 2);
+  });
+
+  test("regenerate/swipe excludes the reply being replaced", async () => {
+    setChat("hi", delta("+T one"), "go", delta("+T two"));
+    const res = await interceptor!(history(), ctx({ generationType: "swipe", excludeMessageId: "m3" }));
+    const info = res.messages[res.breakdown[0].messageIndex].content as string;
+    expect(info).toContain("T1 one");
+    expect(info).not.toContain("T2 two");
+  });
+
+  test("settings: keep recent blocks and disable injection", async () => {
+    setChat("hi", delta("+T one"), "go", delta("+T two"));
+    await frontendHandler!({ type: "ledger:settings", patch: { keepRecentBlocks: 1, injectCurrentInfo: false } }, "u");
+    const res = await interceptor!(history(), ctx());
+    expect(Array.isArray(res)).toBe(true);
+    const texts = (res as LlmMessageDTO[]).map((m) => m.content as string);
+    expect(texts.filter((t) => t.includes("📓 Δ"))).toHaveLength(1);
+    expect(texts.at(-1)).toContain("+T two");
+    await frontendHandler!({ type: "ledger:settings", patch: { keepRecentBlocks: 0, injectCurrentInfo: true } }, "u");
+  });
+
+  test("panel request returns state, earlier turns and settings", async () => {
+    setChat("hi", delta("+T one"), "go", delta("+T two"));
+    toFrontend.length = 0;
+    await frontendHandler!({ type: "ledger:get", chatId: "c", turn: 1 }, "u");
+    const msg = toFrontend[0] as any;
+    expect(msg).toMatchObject({ type: "ledger:state", turn: 1, totalTurns: 2, messageId: "m1" });
+    expect(msg.state.notes).toHaveLength(1);
+  });
+
+  test("message events notify the panel", () => {
+    toFrontend.length = 0;
+    for (const h of events.get("MESSAGE_SWIPED") ?? []) h({ chatId: "c", message: {} }, "u");
+    expect(toFrontend).toEqual([{ type: "ledger:changed", chatId: "c" }]);
+  });
+});
+
+describe("frontend lifecycle", () => {
+  test("mounts a drawer tab, renders, and tears down cleanly", async () => {
+    const win = new Window();
+    (globalThis as any).document = win.document;
+    const { setup } = await import("../src/frontend");
+
+    const sent: any[] = [];
+    let backendCb: Handler | null = null;
+    let destroyed = false;
+    const offs = { events: 0, backend: 0 };
+    const root = win.document.createElement("div") as unknown as HTMLElement;
+    const fctx: any = {
+      ui: {
+        registerDrawerTab: () => ({ root, setBadge() {}, onActivate: () => () => {}, destroy: () => { destroyed = true; } }),
+      },
+      getActiveChat: () => ({ chatId: "c", characterId: null }),
+      sendToBackend: (p: unknown) => sent.push(p),
+      onBackendMessage: (h: Handler) => { backendCb = h; return () => { offs.backend++; }; },
+      events: { on: () => () => { offs.events++; } },
+    };
+
+    const teardown = setup(fctx) as () => void;
+    expect(sent[0]).toEqual({ type: "ledger:get", chatId: "c", turn: undefined });
+
+    setChat("hi", delta("+T one", "B Elen↔JohDav s+1"));
+    toFrontend.length = 0;
+    await frontendHandler!(sent[0], "u");
+    backendCb!(toFrontend[0]);
+    expect(root.textContent).toContain("one");
+    expect(root.textContent).toContain("JohDav");
+
+    // a state for a different chat is ignored
+    backendCb!({ ...(toFrontend[0] as object), chatId: "other", state: { ...(toFrontend[0] as any).state, notes: [] } });
+    expect(root.textContent).toContain("one");
+
+    teardown();
+    expect(destroyed).toBe(true);
+    expect(offs.backend).toBe(1);
+    expect(offs.events).toBe(5);
+    backendCb!({ type: "ledger:error", message: "late" });
+    expect(root.textContent).not.toContain("late");
+  });
+});

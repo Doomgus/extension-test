@@ -1,0 +1,16 @@
+{
+  "name": "lumiverse-extension-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/backend.ts --outfile dist/backend.js --target bun && bun build src/frontend.ts --outfile dist/frontend.js --target browser --format esm",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "lumiverse-spindle-types": "^0.6.81",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,93 @@
+# Ledger · Lumiverse extension
+
+Delta-based tracker for the **GM's Notebook** and **Bonds** prompts. The model writes only what changed each reply. The extension:
+
+- rebuilds the true state from the chat,
+- hides old tracker blocks from the prompt,
+- injects one compiled **Current Info** block,
+- shows the state in a drawer tab.
+
+## How it works
+
+| Goal | Mechanism |
+|---|---|
+| **Delta updates** | Each reply ends with a short `<details><summary>📓 Δ</summary>` footer of change lines (`+T …`, `~T3 …`, `-D2`, `B Elen↔JohDav s+2`). No full notebook or 💚 block is regenerated. |
+| **One Current Info injection** | A prompt interceptor compiles the notebook, palette, scene, inventory and every bond (with its next Sparks threshold and tier) into one system message. It goes `injectDepth` chat turns from the end (default 1: just before your latest message). |
+| **Old blocks stripped** | Tracker blocks are removed from chat-history turns before the prompt is sent. The chat itself is never modified, so every historical footer stays visible as a collapsible card. |
+| **Swipe-safe rollback** | Nothing is stored. State is recomputed each time from the **active swipe** of every message, so swiping, editing or deleting a reply undoes exactly its changes. On regenerate/swipe, the reply being replaced is excluded (`excludeMessageId`). |
+| **Bonds math in code** | Thresholds 4/6/8, trope and family offsets (floor 2), the Sparks → BOND conversion, Grudge ≥ 3 / ≥ 5 effects, the per-turn Sparks cap (+2, +4 for milestones), the foe/obst/fate caps, the betrayal −3, and the climb lock after a drop of 2+ are all applied deterministically. |
+
+The model still judges which acts earn Sparks, slights, milestones and repeat diminishing, and follows the behavioral trope and family rules.
+
+## Delta syntax
+
+```
+<details><summary>📓 Δ</summary>
++T JohDav contract dispute: unresolved; ledger pending<br>
+~T3 Ledger found in the safe<br>
+-D2<br>
+H 21:40<br>
+S sleep debt: 1 night<br>
+I +rope<br>
+P MarCro=#4a90e2 Reg2 Sharp<br>
+B Elen(tsun)↔JohDav s+2 [pine]<br>
+B Elen↔MarSmi g+1
+</details>
+```
+
+- **Notes:** `+R` / `+T` / `+D <text>` add a note; `~T3 <text>` rewrites it; `-T3` drops it. Ids are assigned by the extension and never reused.
+- **Scene:** `H <time>` sets the hour. `S key: value` sets any scene value; `S -key` removes it.
+- **Inventory:** `I +item` / `I -item`.
+- **Palette:** `P Handle=<hex> RegN Wit`.
+- **Bonds:** `B A↔B` takes these tokens:
+  - `s±N` Sparks, `g±N` Grudge, `b±N` direct BOND change
+  - `!` milestone, `repair`, `betray`, `rom` / `-rom`
+  - `[family,…]` family tags; `A(trope,…)` trope codes
+  - `=B/S/G` absolute correction
+  - `-B A↔B` removes a pair.
+
+Also accepted: `<ledger>…</ledger>` as a delta block, `💚 Δ` as a summary, and legacy `[R] text` lines inside a delta.
+
+**Migration:** an existing full `📓 GM'S NOTEBOOK · #N` block or a full `💚` block is read as a snapshot that replaces notes or bonds. Old chats therefore pick up from their last full block.
+
+## Prompts
+
+`prompts/notebook-delta.md` and `prompts/bonds-delta.md` are your two prompts rewritten for delta mode. Tiers, tropes, families and beats are unchanged. Schema, lifecycle and the `setvar` PLAN/THINK lines now describe change lines instead of full blocks. Replace the old blocks in your preset with these.
+
+## Settings (drawer tab → Settings)
+
+| Setting | Default |
+|---|---|
+| Hide old tracker blocks from the AI | on |
+| Keep blocks in the last N replies | 0 |
+| Inject Current Info each turn | on |
+| Inject depth | 1 |
+| Include delta syntax cheat sheet in Current Info | on |
+| Max notebook notes (oldest Debug → Thread → Reminder pruned) | 15 |
+
+## Install
+
+1. Build with `bun run build`. This writes `dist/backend.js` and `dist/frontend.js`.
+2. Install the folder (or the ZIP) as a Lumiverse extension.
+3. Grant the permissions: `interceptor` (prompt changes), `chats` (read messages) and `ui_panels` (drawer tab).
+
+## Develop
+
+```
+bun install
+bun test
+bun run typecheck
+bun run build
+```
+
+Tests cover the parser, every numeric bond rule, swipe/delete rollback, and the interceptor against a mock host (strip, inject depth, regenerate exclusion, settings). They also cover the frontend drawer tab lifecycle with happy-dom.
+
+## Limits
+
+- **Handles:** First3Last3/First4 handles are not enforced; the extension can't know full names.
+- **Diminishing returns:** milestone repeat diminishing (+4 → +2 → +1) is left to the model, since "arc" boundaries aren't visible to code.
+- **Large chats:** state is recomputed from the whole chat on each generation. It uses lean message reads when the host advertises `chat-lean-messages-v1`.
+
+## Rollback
+
+Disable or uninstall the extension and restore your previous notebook/bonds prompt blocks. The extension never writes to chats, so no data needs cleaning.
