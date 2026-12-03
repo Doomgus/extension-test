@@ -1,17 +1,18 @@
 import type { SpindleFrontendContext } from "lumiverse-spindle-types";
 import type { BackendToFrontend, FrontendToBackend } from "./shared/protocol";
 import type { LedgerSettings } from "./shared/types";
-import { esc, renderEmpty, renderState, STYLES } from "./frontend/view";
+import { applyFilter, esc, renderEmpty, renderState, STYLES, TABS, type Tab } from "./frontend/view";
 import { startHider } from "./frontend/hide";
 
 type StateMsg = Extract<BackendToFrontend, { type: "ledger:state" }>;
 
 const UI_KEY = "ledger.ui.v1";
-const EXPANDED = { width: 360, height: 520 };
+const EXPANDED = { width: 380, height: 560 };
 const COLLAPSED = { width: 210, height: 40 };
 
 interface UiPrefs {
   collapsed: boolean;
+  tab?: Tab;
   x?: number;
   y?: number;
 }
@@ -84,8 +85,10 @@ export function setup(ctx: SpindleFrontendContext) {
   /** undefined = follow the latest turn. */
   let viewTurn: number | undefined;
   let last: StateMsg | null = null;
-  let bodyHtml = renderEmpty("Loading…");
+  let emptyHtml: string | null = renderEmpty("Loading…");
+  let filter = "";
   let disposed = false;
+  const tab = (): Tab => (prefs.tab && TABS.includes(prefs.tab) ? prefs.tab : "bonds");
 
   const send = (msg: FrontendToBackend) => ctx.sendToBackend(msg);
   // Hide right away with the default; the saved setting arrives with the first state.
@@ -96,12 +99,24 @@ export function setup(ctx: SpindleFrontendContext) {
       shell.innerHTML = `<button type="button" class="lgr-pill" data-act="expand" aria-label="Expand Ledger" aria-expanded="false">${esc(pillText(last))}</button>`;
       return;
     }
+    const prev = shell.querySelector<HTMLInputElement>("input[data-filter]");
+    const refocus = !!prev && prev === (root.getRootNode() as Document | ShadowRoot).activeElement;
+    const scroll = shell.querySelector(".lgr-w__body")?.scrollTop ?? 0;
+    const bodyHtml = emptyHtml ?? (last ? renderState(last, { tab: tab(), filter }) : "");
     shell.innerHTML = `
       <div class="lgr-w__bar">
         <span class="lgr-w__title">${esc(pillText(last))}</span>
         <button type="button" class="lgr-w__btn" data-act="collapse" aria-label="Collapse Ledger" aria-expanded="true">–</button>
       </div>
       <div class="lgr-w__body">${bodyHtml}</div>`;
+    const body = shell.querySelector(".lgr-w__body");
+    if (body) body.scrollTop = scroll;
+    applyFilter(shell, filter);
+    if (refocus) {
+      const input = shell.querySelector<HTMLInputElement>("input[data-filter]");
+      input?.focus();
+      input?.setSelectionRange(filter.length, filter.length);
+    }
   }
 
   function setCollapsed(collapsed: boolean): void {
@@ -120,7 +135,7 @@ export function setup(ctx: SpindleFrontendContext) {
     chatId = ctx.getActiveChat().chatId;
     if (!chatId) {
       last = null;
-      bodyHtml = renderEmpty("Open a chat to see its ledger.");
+      emptyHtml = renderEmpty("Open a chat to see its ledger.");
       paint();
       return;
     }
@@ -132,9 +147,9 @@ export function setup(ctx: SpindleFrontendContext) {
     hider.rescan();
     if (msg.chatId !== chatId) return;
     last = msg;
-    bodyHtml = msg.totalTurns === 0
-      ? renderEmpty("No tracker blocks in this chat yet. They appear after the first reply with a 📓 Δ footer or a full GM's Notebook / 💚 block.")
-      : renderState(msg);
+    emptyHtml = msg.totalTurns === 0
+      ? renderEmpty("No tracker blocks in this chat yet. They appear after the first reply with a <ledger> footer or a full GM's Notebook / 💚 block.")
+      : null;
     paint();
   }
 
@@ -148,7 +163,7 @@ export function setup(ctx: SpindleFrontendContext) {
       request();
     }
     else if (msg.type === "ledger:error") {
-      bodyHtml = renderEmpty(`Ledger error: ${msg.message}`);
+      emptyHtml = renderEmpty(`Ledger error: ${msg.message}`);
       paint();
     }
   });
@@ -159,6 +174,14 @@ export function setup(ctx: SpindleFrontendContext) {
     const act = btn.dataset.act;
     if (act === "expand") return setCollapsed(false);
     if (act === "collapse") return setCollapsed(true);
+    if (act === "tab") {
+      prefs.tab = (btn.dataset.tab as Tab) ?? "bonds";
+      savePrefs(prefs);
+      paint();
+      shell.querySelector<HTMLButtonElement>(`button[data-tab="${prefs.tab}"]`)?.focus();
+      shell.querySelector(".lgr-w__body")?.scrollTo?.(0, 0);
+      return;
+    }
     if (!last) return;
     if (act === "prev") viewTurn = Math.max(1, last.turn - 1);
     else if (act === "next") viewTurn = last.turn + 1 >= last.totalTurns ? undefined : last.turn + 1;
@@ -168,6 +191,13 @@ export function setup(ctx: SpindleFrontendContext) {
       return;
     }
     request();
+  };
+
+  const onInput = (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    if (!input.matches("input[data-filter]")) return;
+    filter = input.value;
+    applyFilter(shell, filter);
   };
 
   const onChange = (e: Event) => {
@@ -180,6 +210,7 @@ export function setup(ctx: SpindleFrontendContext) {
 
   shell.addEventListener("click", onClick);
   shell.addEventListener("change", onChange);
+  shell.addEventListener("input", onInput);
 
   const offs: Array<() => void> = [
     offBackend,
@@ -205,6 +236,7 @@ export function setup(ctx: SpindleFrontendContext) {
     hider.stop();
     shell.removeEventListener("click", onClick);
     shell.removeEventListener("change", onChange);
+    shell.removeEventListener("input", onInput);
     widget.destroy();
   };
 }

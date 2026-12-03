@@ -156,15 +156,33 @@ describe("frontend lifecycle", () => {
     toFrontend.length = 0;
     await frontendHandler!(sent[0], "u");
     backendCb!(toFrontend[0]);
-    expect(root.textContent).toContain("one");
-    expect(root.textContent).toContain("JohDav");
+    // opens on the Bonds tab
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')!.getAttribute("data-tab")).toBe("bonds");
+    expect(root.querySelector(".lgr-bond")!.textContent).toContain("JohDav");
+    expect(root.querySelector(".lgr-panel")!.textContent).not.toContain("one");
+
+    // the filter hides non-matching cards
+    const filter = root.querySelector("input[data-filter]") as any;
+    filter.value = "nobody";
+    filter.dispatchEvent(new win.Event("input", { bubbles: true }));
+    expect((root.querySelector(".lgr-bond") as any).hidden).toBe(true);
+    expect((root.querySelector(".lgr-nomatch") as any).hidden).toBe(false);
+    filter.value = "joh";
+    filter.dispatchEvent(new win.Event("input", { bubbles: true }));
+    expect((root.querySelector(".lgr-bond") as any).hidden).toBe(false);
+
+    // switch to Notes; the choice is remembered
+    (root.querySelector('[data-tab="notes"]') as any).click();
+    expect(root.querySelector(".lgr-panel")!.textContent).toContain("T1");
+    expect(root.querySelector(".lgr-panel")!.textContent).toContain("one");
+    expect(JSON.parse(win.localStorage.getItem("ledger.ui.v1")!).tab).toBe("notes");
 
     // a state for a different chat is ignored
     backendCb!({ ...(toFrontend[0] as object), chatId: "other", state: { ...(toFrontend[0] as any).state, notes: [] } });
     expect(root.textContent).toContain("one");
 
     // starts expanded, on screen, near the top right
-    expect(created.width).toBe(360);
+    expect(created.width).toBe(380);
     expect(created.initialPosition.x).toBeGreaterThan(800);
     expect(root.querySelector(".lgr-w__title")!.textContent).toBe("📓 #1 · 🧵 1 · 💚 1");
 
@@ -174,7 +192,7 @@ describe("frontend lifecycle", () => {
     expect(root.querySelector(".lgr-pill")!.textContent).toBe("📓 #1 · 🧵 1 · 💚 1");
     expect(JSON.parse(win.localStorage.getItem("ledger.ui.v1")!).collapsed).toBe(true);
     (root.querySelector('[data-act="expand"]') as any).click();
-    expect(size.w).toBe(360);
+    expect(size.w).toBe(380);
     expect(root.textContent).toContain("one");
 
     // turning the setting off unregisters the tag interceptor
@@ -188,6 +206,6 @@ describe("frontend lifecycle", () => {
     expect(offs.backend).toBe(1);
     expect(offs.events).toBe(5);
     backendCb!({ type: "ledger:error", message: "late" });
-    expect(root.textContent).not.toContain("late");
+    expect(root.querySelector(".lgr-w")!.textContent).not.toContain("late");
   });
 });

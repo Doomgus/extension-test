@@ -5,7 +5,7 @@ Delta-based tracker for the **GM's Notebook** and **Bonds** prompts. The model w
 - rebuilds the true state from the chat,
 - hides old tracker blocks from the prompt,
 - injects one compiled **Current Info** block,
-- shows the state in a floating window you can drag and collapse to a small pill.
+- shows the state in a floating window you can drag and collapse to a small pill. Tabs: **Bonds** (cards sorted by BOND with tier colour, Sparks progress, Grudge pips, tags and a name filter), **Notes** (threads, reminders, checks), **Scene** (scene values, inventory, cast palette with colours) and **⚙** (settings and audit).
 
 ## How it works
 
@@ -56,7 +56,7 @@ Also accepted: the earlier `<details><summary>📓 Δ</summary>` (or `💚 Δ`) 
 
 `prompts/notebook-delta.md` and `prompts/bonds-delta.md` are your two prompts rewritten for delta mode. Tiers, tropes, families and beats are unchanged. Schema, lifecycle and the `setvar` PLAN/THINK lines now describe change lines instead of full blocks. Replace the old blocks in your preset with these.
 
-## Settings (floating window → Settings)
+## Settings (floating window → ⚙ tab)
 
 | Setting | Default |
 |---|---|
