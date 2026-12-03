@@ -99,6 +99,13 @@ export function renderState(msg: StateMsg): string {
 }
 
 export const STYLES = `
+.lgr-w{display:flex;flex-direction:column;height:100%;min-height:0;font-size:13px;color:inherit}
+.lgr-w__bar{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent);cursor:move;flex:none}
+.lgr-w__title{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lgr-w__btn{font:inherit;width:28px;height:28px;border-radius:6px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;color:inherit;cursor:pointer;flex:none}
+.lgr-w__body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.lgr-pill{font:inherit;font-size:13px;font-weight:600;width:100%;height:100%;padding:0 12px;border:0;border-radius:inherit;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.lgr-w__btn:focus-visible,.lgr-pill:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 .lgr{font-size:13px;line-height:1.45;padding:8px 10px 16px;color:inherit}
 .lgr h3{font-size:13px;margin:0 0 6px;font-weight:600}
 .lgr h4{font-size:11px;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.04em;opacity:.7;font-weight:600}

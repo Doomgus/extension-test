@@ -1,44 +1,124 @@
 import type { SpindleFrontendContext } from "lumiverse-spindle-types";
 import type { BackendToFrontend, FrontendToBackend } from "./shared/protocol";
 import type { LedgerSettings } from "./shared/types";
-import { renderEmpty, renderState, STYLES } from "./frontend/view";
-
-const TAB_ID = "ledger";
-const ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/><path d="M12 9.5c-.8-1.2-3-1-3 .8 0 1.4 3 3.2 3 3.2s3-1.8 3-3.2c0-1.8-2.2-2-3-.8z"/></svg>`;
+import { esc, renderEmpty, renderState, STYLES } from "./frontend/view";
 
 type StateMsg = Extract<BackendToFrontend, { type: "ledger:state" }>;
 
+const UI_KEY = "ledger.ui.v1";
+const EXPANDED = { width: 360, height: 520 };
+const COLLAPSED = { width: 210, height: 40 };
+
+interface UiPrefs {
+  collapsed: boolean;
+  x?: number;
+  y?: number;
+}
+
+function loadPrefs(): UiPrefs {
+  try {
+    const raw = localStorage.getItem(UI_KEY);
+    if (raw) return { collapsed: false, ...JSON.parse(raw) };
+  } catch {
+    /* storage unavailable: use defaults */
+  }
+  return { collapsed: false };
+}
+
+function savePrefs(p: UiPrefs): void {
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify(p));
+  } catch {
+    /* ignore */
+  }
+}
+
+function viewport(): { w: number; h: number } {
+  return { w: window.innerWidth || 1024, h: window.innerHeight || 768 };
+}
+
+/** Expanded size, shrunk to fit narrow phones with a 8px margin. */
+function expandedSize(): { width: number; height: number } {
+  const { w, h } = viewport();
+  return { width: Math.min(EXPANDED.width, w - 16), height: Math.min(EXPANDED.height, h - 96) };
+}
+
+function clampPos(x: number, y: number, width: number, height: number): { x: number; y: number } {
+  const { w, h } = viewport();
+  return {
+    x: Math.max(8, Math.min(x, w - width - 8)),
+    y: Math.max(8, Math.min(y, h - height - 8)),
+  };
+}
+
+/** One-line status for the collapsed pill, e.g. "📓 #12 · 🧵 3 · 💚 4". */
+export function pillText(msg: StateMsg | null): string {
+  if (!msg || msg.totalTurns === 0) return "📓 Ledger";
+  const threads = msg.state.notes.filter((n) => n.kind === "T").length;
+  return `📓 #${msg.totalTurns} · 🧵 ${threads} · 💚 ${msg.state.bonds.length}`;
+}
+
 export function setup(ctx: SpindleFrontendContext) {
-  const tab = ctx.ui.registerDrawerTab({
-    id: TAB_ID,
-    title: "Ledger · Notebook & Bonds",
-    shortName: "Ledger",
-    headerTitle: "Ledger",
-    description: "Current GM's Notebook and Bonds state for this chat",
-    keywords: ["notebook", "bonds", "tracker", "ledger"],
-    iconSvg: ICON,
+  const prefs = loadPrefs();
+  const size = prefs.collapsed ? COLLAPSED : expandedSize();
+  const { w } = viewport();
+  const start = clampPos(prefs.x ?? w - size.width - 16, prefs.y ?? 80, size.width, size.height);
+
+  const widget = ctx.ui.createFloatWidget({
+    width: size.width,
+    height: size.height,
+    initialPosition: start,
+    snapToEdge: false,
+    tooltip: "Ledger · Notebook & Bonds",
   });
 
-  const root = tab.root;
+  const root = widget.root;
   const style = document.createElement("style");
   style.textContent = STYLES;
-  const body = document.createElement("div");
-  root.replaceChildren(style, body);
+  const shell = document.createElement("div");
+  shell.className = "lgr-w";
+  root.replaceChildren(style, shell);
 
   let chatId: string | null = null;
   /** undefined = follow the latest turn. */
   let viewTurn: number | undefined;
   let last: StateMsg | null = null;
+  let bodyHtml = renderEmpty("Loading…");
   let disposed = false;
 
   const send = (msg: FrontendToBackend) => ctx.sendToBackend(msg);
+
+  function paint(): void {
+    if (prefs.collapsed) {
+      shell.innerHTML = `<button type="button" class="lgr-pill" data-act="expand" aria-label="Expand Ledger" aria-expanded="false">${esc(pillText(last))}</button>`;
+      return;
+    }
+    shell.innerHTML = `
+      <div class="lgr-w__bar">
+        <span class="lgr-w__title">${esc(pillText(last))}</span>
+        <button type="button" class="lgr-w__btn" data-act="collapse" aria-label="Collapse Ledger" aria-expanded="true">–</button>
+      </div>
+      <div class="lgr-w__body">${bodyHtml}</div>`;
+  }
+
+  function setCollapsed(collapsed: boolean): void {
+    prefs.collapsed = collapsed;
+    const next = collapsed ? COLLAPSED : expandedSize();
+    widget.setSize(next.width, next.height);
+    const pos = widget.getPosition();
+    const fixed = clampPos(pos.x, pos.y, next.width, next.height);
+    if (fixed.x !== pos.x || fixed.y !== pos.y) widget.moveTo(fixed.x, fixed.y);
+    savePrefs({ ...prefs, ...fixed });
+    paint();
+    shell.querySelector<HTMLButtonElement>("button[data-act]")?.focus();
+  }
 
   function request(): void {
     chatId = ctx.getActiveChat().chatId;
     if (!chatId) {
       last = null;
-      body.innerHTML = renderEmpty("Open a chat to see its ledger.");
-      tab.setBadge(null);
+      bodyHtml = renderEmpty("Open a chat to see its ledger.");
+      paint();
       return;
     }
     send({ type: "ledger:get", chatId, turn: viewTurn });
@@ -47,12 +127,10 @@ export function setup(ctx: SpindleFrontendContext) {
   function show(msg: StateMsg): void {
     if (msg.chatId !== chatId) return;
     last = msg;
-    if (msg.totalTurns === 0) {
-      body.innerHTML = renderEmpty("No tracker blocks in this chat yet. They appear after the first reply that writes a 📓 Δ footer.");
-    } else {
-      body.innerHTML = renderState(msg);
-    }
-    tab.setBadge(msg.totalTurns ? `#${msg.totalTurns}` : null);
+    bodyHtml = msg.totalTurns === 0
+      ? renderEmpty("No tracker blocks in this chat yet. They appear after the first reply with a 📓 Δ footer or a full GM's Notebook / 💚 block.")
+      : renderState(msg);
+    paint();
   }
 
   const offBackend = ctx.onBackendMessage((raw) => {
@@ -61,13 +139,19 @@ export function setup(ctx: SpindleFrontendContext) {
     if (msg.type === "ledger:state") show(msg);
     else if (msg.type === "ledger:changed" && msg.chatId === chatId) request();
     else if (msg.type === "ledger:settings") request();
-    else if (msg.type === "ledger:error") body.innerHTML = renderEmpty(`Ledger error: ${msg.message}`);
+    else if (msg.type === "ledger:error") {
+      bodyHtml = renderEmpty(`Ledger error: ${msg.message}`);
+      paint();
+    }
   });
 
   const onClick = (e: Event) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
-    if (!btn || !last) return;
+    if (!btn) return;
     const act = btn.dataset.act;
+    if (act === "expand") return setCollapsed(false);
+    if (act === "collapse") return setCollapsed(true);
+    if (!last) return;
     if (act === "prev") viewTurn = Math.max(1, last.turn - 1);
     else if (act === "next") viewTurn = last.turn + 1 >= last.totalTurns ? undefined : last.turn + 1;
     else if (act === "latest") viewTurn = undefined;
@@ -86,10 +170,13 @@ export function setup(ctx: SpindleFrontendContext) {
     send({ type: "ledger:settings", patch: { [key]: value } as Partial<LedgerSettings> });
   };
 
-  body.addEventListener("click", onClick);
-  body.addEventListener("change", onChange);
+  shell.addEventListener("click", onClick);
+  shell.addEventListener("change", onChange);
 
-  const offs: Array<() => void> = [offBackend, tab.onActivate(request)];
+  const offs: Array<() => void> = [
+    offBackend,
+    widget.onDragEnd((pos) => savePrefs({ ...prefs, x: pos.x, y: pos.y })),
+  ];
   for (const event of ["CHAT_SWITCHED", "GENERATION_ENDED", "MESSAGE_SWIPED", "MESSAGE_DELETED", "MESSAGE_EDITED"]) {
     try {
       offs.push(ctx.events.on(event, () => {
@@ -101,13 +188,14 @@ export function setup(ctx: SpindleFrontendContext) {
     }
   }
 
+  paint();
   request();
 
   return () => {
     disposed = true;
     for (const off of offs) off();
-    body.removeEventListener("click", onClick);
-    body.removeEventListener("change", onChange);
-    tab.destroy();
+    shell.removeEventListener("click", onClick);
+    shell.removeEventListener("change", onChange);
+    widget.destroy();
   };
 }

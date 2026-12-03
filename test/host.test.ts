@@ -98,19 +98,36 @@ describe("backend interceptor", () => {
 });
 
 describe("frontend lifecycle", () => {
-  test("mounts a drawer tab, renders, and tears down cleanly", async () => {
-    const win = new Window();
+  test("mounts a floating window, renders, collapses, and tears down cleanly", async () => {
+    const win = new Window({ width: 1280, height: 800 });
     (globalThis as any).document = win.document;
+    (globalThis as any).window = win;
+    (globalThis as any).localStorage = win.localStorage;
     const { setup } = await import("../src/frontend");
 
     const sent: any[] = [];
     let backendCb: Handler | null = null;
     let destroyed = false;
-    const offs = { events: 0, backend: 0 };
+    const offs = { events: 0, backend: 0, drag: 0 };
     const root = win.document.createElement("div") as unknown as HTMLElement;
+    let created: any = null;
+    let size = { w: 0, h: 0 };
+    let pos = { x: 0, y: 0 };
     const fctx: any = {
       ui: {
-        registerDrawerTab: () => ({ root, setBadge() {}, onActivate: () => () => {}, destroy: () => { destroyed = true; } }),
+        createFloatWidget: (o: any) => {
+          created = o;
+          size = { w: o.width, h: o.height };
+          pos = o.initialPosition;
+          return {
+            root,
+            setSize: (w: number, h: number) => { size = { w, h }; },
+            getPosition: () => pos,
+            moveTo: (x: number, y: number) => { pos = { x, y }; },
+            onDragEnd: () => () => { offs.drag++; },
+            destroy: () => { destroyed = true; },
+          };
+        },
       },
       getActiveChat: () => ({ chatId: "c", characterId: null }),
       sendToBackend: (p: unknown) => sent.push(p),
@@ -132,8 +149,23 @@ describe("frontend lifecycle", () => {
     backendCb!({ ...(toFrontend[0] as object), chatId: "other", state: { ...(toFrontend[0] as any).state, notes: [] } });
     expect(root.textContent).toContain("one");
 
+    // starts expanded, on screen, near the top right
+    expect(created.width).toBe(360);
+    expect(created.initialPosition.x).toBeGreaterThan(800);
+    expect(root.querySelector(".lgr-w__title")!.textContent).toBe("📓 #1 · 🧵 1 · 💚 1");
+
+    // collapse to the pill and back; state is remembered
+    (root.querySelector('[data-act="collapse"]') as any).click();
+    expect(size).toEqual({ w: 210, h: 40 });
+    expect(root.querySelector(".lgr-pill")!.textContent).toBe("📓 #1 · 🧵 1 · 💚 1");
+    expect(JSON.parse(win.localStorage.getItem("ledger.ui.v1")!).collapsed).toBe(true);
+    (root.querySelector('[data-act="expand"]') as any).click();
+    expect(size.w).toBe(360);
+    expect(root.textContent).toContain("one");
+
     teardown();
     expect(destroyed).toBe(true);
+    expect(offs.drag).toBe(1);
     expect(offs.backend).toBe(1);
     expect(offs.events).toBe(5);
     backendCb!({ type: "ledger:error", message: "late" });

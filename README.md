@@ -5,7 +5,7 @@ Delta-based tracker for the **GM's Notebook** and **Bonds** prompts. The model w
 - rebuilds the true state from the chat,
 - hides old tracker blocks from the prompt,
 - injects one compiled **Current Info** block,
-- shows the state in a drawer tab.
+- shows the state in a floating window you can drag and collapse to a small pill.
 
 ## How it works
 
@@ -54,7 +54,7 @@ Also accepted: `<ledger>…</ledger>` as a delta block, `💚 Δ` as a summary, 
 
 `prompts/notebook-delta.md` and `prompts/bonds-delta.md` are your two prompts rewritten for delta mode. Tiers, tropes, families and beats are unchanged. Schema, lifecycle and the `setvar` PLAN/THINK lines now describe change lines instead of full blocks. Replace the old blocks in your preset with these.
 
-## Settings (drawer tab → Settings)
+## Settings (floating window → Settings)
 
 | Setting | Default |
 |---|---|
@@ -69,7 +69,7 @@ Also accepted: `<ledger>…</ledger>` as a delta block, `💚 Δ` as a summary, 
 
 1. Build with `bun run build`. This writes `dist/backend.js` and `dist/frontend.js`.
 2. Install the folder (or the ZIP) as a Lumiverse extension.
-3. Grant the permissions: `interceptor` (prompt changes), `chats` (read messages) and `ui_panels` (drawer tab).
+3. Grant the permissions: `interceptor` (prompt changes), `chats` (read messages) and `ui_panels` (floating window).
 
 ## Develop
 
@@ -80,7 +80,7 @@ bun run typecheck
 bun run build
 ```
 
-Tests cover the parser, every numeric bond rule, swipe/delete rollback, and the interceptor against a mock host (strip, inject depth, regenerate exclusion, settings). They also cover the frontend drawer tab lifecycle with happy-dom.
+Tests cover the parser, every numeric bond rule, swipe/delete rollback, and the interceptor against a mock host (strip, inject depth, regenerate exclusion, settings). They also cover the floating window lifecycle (render, collapse/expand, remembered state, teardown) with happy-dom.
 
 ## Limits
 

@@ -51,7 +51,9 @@ export function applyTurn(s: LedgerState, ops: Op[], maxNotes: number): void {
         s.notes = s.notes.filter((x) => x.id !== op.id);
         break;
       case "notes.replace":
+        // A full notebook replaces everything, so numbering can start over.
         s.notes = [];
+        s.counters = { R: 1, T: 1, D: 1 };
         for (const n of op.notes) addNote(s, n.kind, n.text);
         break;
       case "palette.set":

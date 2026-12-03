@@ -25,6 +25,14 @@ describe("parser", () => {
     expect(state.bonds[1]).toMatchObject({ bond: -4, sparks: 2, grudge: 1, families: ["foe"] });
   });
 
+  test("each full notebook snapshot restarts note numbering", () => {
+    const full = (n: number) => `<details><summary>📓 GM'S NOTEBOOK · #${n}</summary>\n- [T] thread a<br>\n- [T] thread b\n</details>`;
+    const msgs = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, text: full(i + 1) }));
+    msgs.push({ id: "d", text: delta("+T thread c") });
+    const { state } = fold(msgs, 15);
+    expect(state.notes.map((n) => n.id)).toEqual(["T1", "T2", "T3"]);
+  });
+
   test("strip removes only tracker blocks", () => {
     const out = stripBlocks(delta("+T x"));
     expect(out).toContain("Narration here.");

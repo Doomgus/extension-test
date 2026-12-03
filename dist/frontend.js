@@ -153,6 +153,13 @@ function renderState(msg) {
     </div>`;
 }
 var STYLES = `
+.lgr-w{display:flex;flex-direction:column;height:100%;min-height:0;font-size:13px;color:inherit}
+.lgr-w__bar{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent);cursor:move;flex:none}
+.lgr-w__title{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lgr-w__btn{font:inherit;width:28px;height:28px;border-radius:6px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;color:inherit;cursor:pointer;flex:none}
+.lgr-w__body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.lgr-pill{font:inherit;font-size:13px;font-weight:600;width:100%;height:100%;padding:0 12px;border:0;border-radius:inherit;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.lgr-w__btn:focus-visible,.lgr-pill:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 .lgr{font-size:13px;line-height:1.45;padding:8px 10px 16px;color:inherit}
 .lgr h3{font-size:13px;margin:0 0 6px;font-weight:600}
 .lgr h4{font-size:11px;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.04em;opacity:.7;font-weight:600}
@@ -189,34 +196,96 @@ var STYLES = `
 `;
 
 // src/frontend.ts
-var TAB_ID = "ledger";
-var ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/><path d="M12 9.5c-.8-1.2-3-1-3 .8 0 1.4 3 3.2 3 3.2s3-1.8 3-3.2c0-1.8-2.2-2-3-.8z"/></svg>`;
+var UI_KEY = "ledger.ui.v1";
+var EXPANDED = { width: 360, height: 520 };
+var COLLAPSED = { width: 210, height: 40 };
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem(UI_KEY);
+    if (raw)
+      return { collapsed: false, ...JSON.parse(raw) };
+  } catch {}
+  return { collapsed: false };
+}
+function savePrefs(p) {
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify(p));
+  } catch {}
+}
+function viewport() {
+  return { w: window.innerWidth || 1024, h: window.innerHeight || 768 };
+}
+function expandedSize() {
+  const { w, h } = viewport();
+  return { width: Math.min(EXPANDED.width, w - 16), height: Math.min(EXPANDED.height, h - 96) };
+}
+function clampPos(x, y, width, height) {
+  const { w, h } = viewport();
+  return {
+    x: Math.max(8, Math.min(x, w - width - 8)),
+    y: Math.max(8, Math.min(y, h - height - 8))
+  };
+}
+function pillText(msg) {
+  if (!msg || msg.totalTurns === 0)
+    return "\uD83D\uDCD3 Ledger";
+  const threads = msg.state.notes.filter((n) => n.kind === "T").length;
+  return `\uD83D\uDCD3 #${msg.totalTurns} · \uD83E\uDDF5 ${threads} · \uD83D\uDC9A ${msg.state.bonds.length}`;
+}
 function setup(ctx) {
-  const tab = ctx.ui.registerDrawerTab({
-    id: TAB_ID,
-    title: "Ledger · Notebook & Bonds",
-    shortName: "Ledger",
-    headerTitle: "Ledger",
-    description: "Current GM's Notebook and Bonds state for this chat",
-    keywords: ["notebook", "bonds", "tracker", "ledger"],
-    iconSvg: ICON
+  const prefs = loadPrefs();
+  const size = prefs.collapsed ? COLLAPSED : expandedSize();
+  const { w } = viewport();
+  const start = clampPos(prefs.x ?? w - size.width - 16, prefs.y ?? 80, size.width, size.height);
+  const widget = ctx.ui.createFloatWidget({
+    width: size.width,
+    height: size.height,
+    initialPosition: start,
+    snapToEdge: false,
+    tooltip: "Ledger · Notebook & Bonds"
   });
-  const root = tab.root;
+  const root = widget.root;
   const style = document.createElement("style");
   style.textContent = STYLES;
-  const body = document.createElement("div");
-  root.replaceChildren(style, body);
+  const shell = document.createElement("div");
+  shell.className = "lgr-w";
+  root.replaceChildren(style, shell);
   let chatId = null;
   let viewTurn;
   let last = null;
+  let bodyHtml = renderEmpty("Loading…");
   let disposed = false;
   const send = (msg) => ctx.sendToBackend(msg);
+  function paint() {
+    if (prefs.collapsed) {
+      shell.innerHTML = `<button type="button" class="lgr-pill" data-act="expand" aria-label="Expand Ledger" aria-expanded="false">${esc(pillText(last))}</button>`;
+      return;
+    }
+    shell.innerHTML = `
+      <div class="lgr-w__bar">
+        <span class="lgr-w__title">${esc(pillText(last))}</span>
+        <button type="button" class="lgr-w__btn" data-act="collapse" aria-label="Collapse Ledger" aria-expanded="true">–</button>
+      </div>
+      <div class="lgr-w__body">${bodyHtml}</div>`;
+  }
+  function setCollapsed(collapsed) {
+    prefs.collapsed = collapsed;
+    const next = collapsed ? COLLAPSED : expandedSize();
+    widget.setSize(next.width, next.height);
+    const pos = widget.getPosition();
+    const fixed = clampPos(pos.x, pos.y, next.width, next.height);
+    if (fixed.x !== pos.x || fixed.y !== pos.y)
+      widget.moveTo(fixed.x, fixed.y);
+    savePrefs({ ...prefs, ...fixed });
+    paint();
+    shell.querySelector("button[data-act]")?.focus();
+  }
   function request() {
     chatId = ctx.getActiveChat().chatId;
     if (!chatId) {
       last = null;
-      body.innerHTML = renderEmpty("Open a chat to see its ledger.");
-      tab.setBadge(null);
+      bodyHtml = renderEmpty("Open a chat to see its ledger.");
+      paint();
       return;
     }
     send({ type: "ledger:get", chatId, turn: viewTurn });
@@ -225,12 +294,8 @@ function setup(ctx) {
     if (msg.chatId !== chatId)
       return;
     last = msg;
-    if (msg.totalTurns === 0) {
-      body.innerHTML = renderEmpty("No tracker blocks in this chat yet. They appear after the first reply that writes a \uD83D\uDCD3 Δ footer.");
-    } else {
-      body.innerHTML = renderState(msg);
-    }
-    tab.setBadge(msg.totalTurns ? `#${msg.totalTurns}` : null);
+    bodyHtml = msg.totalTurns === 0 ? renderEmpty("No tracker blocks in this chat yet. They appear after the first reply with a \uD83D\uDCD3 Δ footer or a full GM's Notebook / \uD83D\uDC9A block.") : renderState(msg);
+    paint();
   }
   const offBackend = ctx.onBackendMessage((raw) => {
     if (disposed)
@@ -242,14 +307,22 @@ function setup(ctx) {
       request();
     else if (msg.type === "ledger:settings")
       request();
-    else if (msg.type === "ledger:error")
-      body.innerHTML = renderEmpty(`Ledger error: ${msg.message}`);
+    else if (msg.type === "ledger:error") {
+      bodyHtml = renderEmpty(`Ledger error: ${msg.message}`);
+      paint();
+    }
   });
   const onClick = (e) => {
     const btn = e.target.closest("button[data-act]");
-    if (!btn || !last)
+    if (!btn)
       return;
     const act = btn.dataset.act;
+    if (act === "expand")
+      return setCollapsed(false);
+    if (act === "collapse")
+      return setCollapsed(true);
+    if (!last)
+      return;
     if (act === "prev")
       viewTurn = Math.max(1, last.turn - 1);
     else if (act === "next")
@@ -270,9 +343,12 @@ function setup(ctx) {
     const value = input.type === "checkbox" ? input.checked : Number(input.value);
     send({ type: "ledger:settings", patch: { [key]: value } });
   };
-  body.addEventListener("click", onClick);
-  body.addEventListener("change", onChange);
-  const offs = [offBackend, tab.onActivate(request)];
+  shell.addEventListener("click", onClick);
+  shell.addEventListener("change", onChange);
+  const offs = [
+    offBackend,
+    widget.onDragEnd((pos) => savePrefs({ ...prefs, x: pos.x, y: pos.y }))
+  ];
   for (const event of ["CHAT_SWITCHED", "GENERATION_ENDED", "MESSAGE_SWIPED", "MESSAGE_DELETED", "MESSAGE_EDITED"]) {
     try {
       offs.push(ctx.events.on(event, () => {
@@ -282,16 +358,18 @@ function setup(ctx) {
       }));
     } catch {}
   }
+  paint();
   request();
   return () => {
     disposed = true;
     for (const off of offs)
       off();
-    body.removeEventListener("click", onClick);
-    body.removeEventListener("change", onChange);
-    tab.destroy();
+    shell.removeEventListener("click", onClick);
+    shell.removeEventListener("change", onChange);
+    widget.destroy();
   };
 }
 export {
+  pillText,
   setup
 };

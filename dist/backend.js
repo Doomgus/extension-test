@@ -488,6 +488,7 @@ function applyTurn(s, ops, maxNotes) {
         break;
       case "notes.replace":
         s.notes = [];
+        s.counters = { R: 1, T: 1, D: 1 };
         for (const n of op.notes)
           addNote(s, n.kind, n.text);
         break;
