@@ -11,7 +11,7 @@ Delta-based tracker for the **GM's Notebook** and **Bonds** prompts. The model w
 
 | Goal | Mechanism |
 |---|---|
-| **Delta updates** | Each reply ends with a short `<details><summary>📓 Δ</summary>` footer of change lines (`+T …`, `~T3 …`, `-D2`, `B Elen↔JohDav s+2`). No full notebook or 💚 block is regenerated. |
+| **Delta updates** | Each reply ends with a short `<ledger>…</ledger>` footer of change lines, hidden in the chat display (`+T …`, `~T3 …`, `-D2`, `B Elen↔JohDav s+2`). No full notebook or 💚 block is regenerated. |
 | **One Current Info injection** | A prompt interceptor compiles the notebook, palette, scene, inventory and every bond (with its next Sparks threshold and tier) into one system message. It goes `injectDepth` chat turns from the end (default 1: just before your latest message). |
 | **Old blocks stripped** | Tracker blocks are removed from chat-history turns before the prompt is sent. The chat itself is never modified, so every historical footer stays visible as a collapsible card. |
 | **Swipe-safe rollback** | Nothing is stored. State is recomputed each time from the **active swipe** of every message, so swiping, editing or deleting a reply undoes exactly its changes. On regenerate/swipe, the reply being replaced is excluded (`excludeMessageId`). |
@@ -22,7 +22,7 @@ The model still judges which acts earn Sparks, slights, milestones and repeat di
 ## Delta syntax
 
 ```
-<details><summary>📓 Δ</summary>
+<ledger>
 +T JohDav contract dispute: unresolved; ledger pending<br>
 ~T3 Ledger found in the safe<br>
 -D2<br>
@@ -32,7 +32,7 @@ I +rope<br>
 P MarCro=#4a90e2 Reg2 Sharp<br>
 B Elen(tsun)↔JohDav s+2 [pine]<br>
 B Elen↔MarSmi g+1
-</details>
+</ledger>
 ```
 
 - **Notes:** `+R` / `+T` / `+D <text>` add a note; `~T3 <text>` rewrites it; `-T3` drops it. Ids are assigned by the extension and never reused.
@@ -46,7 +46,9 @@ B Elen↔MarSmi g+1
   - `=B/S/G` absolute correction
   - `-B A↔B` removes a pair.
 
-Also accepted: `<ledger>…</ledger>` as a delta block, `💚 Δ` as a summary, and legacy `[R] text` lines inside a delta.
+Also accepted: the earlier `<details><summary>📓 Δ</summary>` (or `💚 Δ`) footer, and legacy `[R] text` lines inside a delta.
+
+**Hidden in chat:** `<ledger>` footers are removed from the message display by a host tag interceptor, even while a reply streams. Older `<details>` tracker blocks (📓 Δ, 📓 GM'S NOTEBOOK, 💚) are hidden inside message bubbles too; ordinary spoilers aren't touched. This is display-only: saved messages keep the blocks, because Ledger rebuilds its state from them. Turn it off with **Hide tracker blocks in chat messages** in Settings.
 
 **Migration:** an existing full `📓 GM'S NOTEBOOK · #N` block or a full `💚` block is read as a snapshot that replaces notes or bonds. Old chats therefore pick up from their last full block.
 

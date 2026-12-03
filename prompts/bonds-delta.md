@@ -2,7 +2,7 @@
 scope: ∀ meaningful pair
 NPC↔NPC -> Omit
 source of truth: the 💚 BONDS section of [LEDGER · Current Info] holds every pair's BOND/Sparks/Grudge, tags, the Sparks needed for the next BOND point and the tier. The extension does the arithmetic; you report what happened.
-placement: B lines inside the same <details><summary>📓 Δ</summary> footer as <notebook> changes, before <cyoa> (length exempt)
+placement: B lines inside the same <ledger> footer as <notebook> changes, before <cyoa> (length exempt)
 handles (anti-lorebook): pair names use strictly First3Last3 (compound: John Davis → JohDav) or First4 (single: Elena → Elen); zero full names in B lines
 
 schema (one B line per pair that changed this turn; omit unchanged pairs):
@@ -76,5 +76,5 @@ beats (one per tier crossing, each once, tier permits):
 +15+: grand romantic gesture, "I love you", declaration scene
 
 {{setvar::BondsPLAN::- [Bonds] | [read 💚 in Current Info; per pair acts → s+1 (max +2, milestone s+4 !, else omit), slights → g+1; repair / betray / rom / b-N when they happen; Handle(trope) and [family] only when set or changed; First3Last3 or First4 handles; B lines only for changed pairs per <bonds>]}}
-{{setvar::BondsTHINK::- ➤ <bonds>: ↺ per pair acts → s+1 (max +2, milestone s+4 !, else omit), slights → g+1; flags repair/betray/rom/b-N as they occur; trope codes (max 2, from the tropes list) and family tags only when new; the extension applies thresholds and conversions → B lines in the 📓 Δ footer, never a full 💚 block}}
+{{setvar::BondsTHINK::- ➤ <bonds>: ↺ per pair acts → s+1 (max +2, milestone s+4 !, else omit), slights → g+1; flags repair/betray/rom/b-N as they occur; trope codes (max 2, from the tropes list) and family tags only when new; the extension applies thresholds and conversions → B lines in the <ledger> footer, never a full 💚 block}}
 </bonds>

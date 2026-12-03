@@ -91,7 +91,7 @@ describe("fold and rollback", () => {
     const info = renderCurrentInfo(fold(chat, 15).state, true);
     expect(info).toContain("T1 Ledger found in the safe");
     expect(info).toContain("Elen↔JohDav 0/3/0");
-    expect(info).toContain("📓 Δ");
+    expect(info).toContain("<ledger>");
   });
 });
 

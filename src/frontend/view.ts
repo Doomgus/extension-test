@@ -48,6 +48,7 @@ function settingsForm(s: LedgerSettings): string {
   return `
     <details class="lgr-section lgr-settings">
       <summary>Settings</summary>
+      ${check("hideInChat", "Hide tracker blocks in chat messages")}
       ${check("stripHistory", "Hide old tracker blocks from the AI")}
       ${num("keepRecentBlocks", "Keep blocks in the last N replies", 0, 20)}
       ${check("injectCurrentInfo", "Inject Current Info each turn")}

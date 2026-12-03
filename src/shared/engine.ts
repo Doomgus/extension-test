@@ -143,7 +143,7 @@ export function fold(messages: SourceMessage[], maxNotes: number, upToTurn?: num
 }
 
 export const SYNTAX_SHEET = [
-  "Footer format: write ONLY what changed this reply, inside <details><summary>📓 Δ</summary> … </details>, one change per line:",
+  "Footer format: write ONLY what changed this reply, inside <ledger> … </ledger> (hidden from the reader), one change per line:",
   "+T <thread> | +R <reminder> | +D <check>   add a note (ids are assigned for you)",
   "~T3 <new text>   rewrite note T3 | -T3   drop note T3 (resolved / satisfied)",
   "H 21:40 | S <key>: <value> | S -<key>   scene values (hour, location, sleep debt, false beliefs)",

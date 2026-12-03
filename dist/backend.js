@@ -563,7 +563,7 @@ function fold(messages, maxNotes, upToTurn) {
   return { state, turnMessages };
 }
 var SYNTAX_SHEET = [
-  "Footer format: write ONLY what changed this reply, inside <details><summary>\uD83D\uDCD3 \u0394</summary> \u2026 </details>, one change per line:",
+  "Footer format: write ONLY what changed this reply, inside <ledger> \u2026 </ledger> (hidden from the reader), one change per line:",
   "+T <thread> | +R <reminder> | +D <check>   add a note (ids are assigned for you)",
   "~T3 <new text>   rewrite note T3 | -T3   drop note T3 (resolved / satisfied)",
   "H 21:40 | S <key>: <value> | S -<key>   scene values (hour, location, sleep debt, false beliefs)",
@@ -662,7 +662,8 @@ var DEFAULT_SETTINGS = {
   injectCurrentInfo: true,
   injectDepth: 1,
   includeSyntax: true,
-  maxNotes: 15
+  maxNotes: 15,
+  hideInChat: true
 };
 
 // src/backend.ts
@@ -675,7 +676,8 @@ function sanitize(raw) {
     injectCurrentInfo: !!s.injectCurrentInfo,
     injectDepth: Math.max(0, Math.min(50, Math.trunc(Number(s.injectDepth) || 0))),
     includeSyntax: !!s.includeSyntax,
-    maxNotes: Math.max(3, Math.min(60, Math.trunc(Number(s.maxNotes) || DEFAULT_SETTINGS.maxNotes)))
+    maxNotes: Math.max(3, Math.min(60, Math.trunc(Number(s.maxNotes) || DEFAULT_SETTINGS.maxNotes))),
+    hideInChat: !!s.hideInChat
   };
 }
 async function loadSettings(userId) {

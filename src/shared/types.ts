@@ -102,6 +102,8 @@ export interface LedgerSettings {
   includeSyntax: boolean;
   /** Notebook cap; the oldest least relevant note is pruned past it. */
   maxNotes: number;
+  /** Hide tracker blocks in the chat display (saved text is unchanged). */
+  hideInChat: boolean;
 }
 
 export const DEFAULT_SETTINGS: LedgerSettings = {
@@ -111,4 +113,5 @@ export const DEFAULT_SETTINGS: LedgerSettings = {
   injectDepth: 1,
   includeSyntax: true,
   maxNotes: 15,
+  hideInChat: true,
 };

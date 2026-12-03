@@ -9,7 +9,7 @@ import type { BondChange, FoundBlock, NoteKind, Op } from "./types";
 const DETAILS_RE = /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi;
 const LEDGER_TAG_RE = /<ledger\b[^>]*>([\s\S]*?)<\/ledger>/gi;
 
-function classifySummary(summary: string): FoundBlock["type"] | null {
+export function classifySummary(summary: string): FoundBlock["type"] | null {
   const s = summary.replace(/<[^>]+>/g, "").trim();
   if (/Δ|\bdelta\b/i.test(s) && (/📓|💚|ledger/i.test(s))) return "delta";
   if (/GM[’'`]?S?\s*NOTEBOOK/i.test(s)) return "notebook";

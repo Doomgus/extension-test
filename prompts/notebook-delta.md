@@ -5,7 +5,7 @@ placement: reply footer after narration, before <cyoa> (length exempt), shared w
 handles (anti-lorebook): full NPC first last nicknames anywhere in notes → strictly First3Last3 (compound: John Davis → JohDav) or First4 (single: Elena → Elen); zero full names in threads or locks
 
 schema (changes only; omit the footer entirely if nothing changed):
-<details><summary>📓 Δ</summary>
+<ledger>
 +R <reminder><br>
 +T <thread><br>
 +D <check><br>
@@ -14,7 +14,7 @@ schema (changes only; omit the footer entirely if nothing changed):
 H <HH:MM><br>
 S <key>: <value><br>
 P <Handle>=<#hex> Reg<0-3> <Wit>
-</details>
+</ledger>
 
 lifecycle: read Current Info → -id for resolved threads, satisfied checks, current-scene actions → ~id to carry an open loop forward with this turn's update → +R/+T/+D only for genuinely new items. Ids (R1, T3, D2) are assigned by the extension; reference them exactly, never invent one. The turn number #N is counted for you.
 palette registry: P lines add a speaker once (e.g. P MarCro=#4a90e2 Reg2 Sharp); the extension keeps the registry permanently, never repeat existing entries

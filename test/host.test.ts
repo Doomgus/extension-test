@@ -103,7 +103,11 @@ describe("frontend lifecycle", () => {
     (globalThis as any).document = win.document;
     (globalThis as any).window = win;
     (globalThis as any).localStorage = win.localStorage;
+    (globalThis as any).MutationObserver = win.MutationObserver;
+    (globalThis as any).Element = win.Element;
     const { setup } = await import("../src/frontend");
+    const tagRegs: any[] = [];
+    let styleRemoved = 0;
 
     const sent: any[] = [];
     let backendCb: Handler | null = null;
@@ -129,6 +133,13 @@ describe("frontend lifecycle", () => {
           };
         },
       },
+      dom: {
+        addStyle: () => () => { styleRemoved++; },
+        getMessageId: () => null,
+      },
+      messages: {
+        registerTagInterceptor: (o: any) => { tagRegs.push(o); return () => { tagRegs.splice(tagRegs.indexOf(o), 1); }; },
+      },
       getActiveChat: () => ({ chatId: "c", characterId: null }),
       sendToBackend: (p: unknown) => sent.push(p),
       onBackendMessage: (h: Handler) => { backendCb = h; return () => { offs.backend++; }; },
@@ -137,6 +148,7 @@ describe("frontend lifecycle", () => {
 
     const teardown = setup(fctx) as () => void;
     expect(sent[0]).toEqual({ type: "ledger:get", chatId: "c", turn: undefined });
+    expect(tagRegs).toEqual([{ tagName: "ledger", removeFromMessage: true }]);
 
     setChat("hi", delta("+T one", "B Elen↔JohDav s+1"));
     toFrontend.length = 0;
@@ -163,7 +175,12 @@ describe("frontend lifecycle", () => {
     expect(size.w).toBe(360);
     expect(root.textContent).toContain("one");
 
+    // turning the setting off unregisters the tag interceptor
+    backendCb!({ type: "ledger:settings", settings: { ...(toFrontend[0] as any).settings, hideInChat: false } });
+    expect(tagRegs).toHaveLength(0);
+
     teardown();
+    expect(styleRemoved).toBe(1);
     expect(destroyed).toBe(true);
     expect(offs.drag).toBe(1);
     expect(offs.backend).toBe(1);

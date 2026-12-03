@@ -111,6 +111,7 @@ function settingsForm(s) {
   return `
     <details class="lgr-section lgr-settings">
       <summary>Settings</summary>
+      ${check("hideInChat", "Hide tracker blocks in chat messages")}
       ${check("stripHistory", "Hide old tracker blocks from the AI")}
       ${num("keepRecentBlocks", "Keep blocks in the last N replies", 0, 20)}
       ${check("injectCurrentInfo", "Inject Current Info each turn")}
@@ -195,6 +196,102 @@ var STYLES = `
 .lgr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 `;
 
+// src/shared/parse.ts
+function classifySummary(summary) {
+  const s = summary.replace(/<[^>]+>/g, "").trim();
+  if (/Δ|\bdelta\b/i.test(s) && /📓|💚|ledger/i.test(s))
+    return "delta";
+  if (/GM[’'`]?S?\s*NOTEBOOK/i.test(s))
+    return "notebook";
+  if (s.includes("\uD83D\uDC9A"))
+    return "bonds";
+  return null;
+}
+var ARROW = "(?:↔|<->|<>|⟷)";
+var HANDLE = "([^\\s()\\[\\]↔<>,]+)";
+var PAIR_RE = new RegExp(`^${HANDLE}(?:\\(([^)]*)\\))?\\s*${ARROW}\\s*${HANDLE}(?:\\(([^)]*)\\))?\\s*(.*)$`);
+
+// src/frontend/hide.ts
+var ATTR = "data-lgr-hidden";
+function startHider(ctx, initiallyEnabled) {
+  let enabled = initiallyEnabled;
+  let offTag = null;
+  const removeStyle = ctx.dom.addStyle(`details[${ATTR}]{display:none}`);
+  function registerTag() {
+    offTag?.();
+    offTag = enabled ? ctx.messages.registerTagInterceptor({ tagName: "ledger", removeFromMessage: true }, () => {}) : null;
+  }
+  function isTracker(el) {
+    const summary = el.querySelector(":scope > summary");
+    return !!summary && classifySummary(summary.innerHTML) !== null;
+  }
+  function inMessage(el) {
+    try {
+      return ctx.dom.getMessageId(el) !== null;
+    } catch {
+      return false;
+    }
+  }
+  function apply(el) {
+    if (!inMessage(el) || !isTracker(el))
+      return;
+    if (enabled)
+      el.setAttribute(ATTR, "");
+    else
+      el.removeAttribute(ATTR);
+  }
+  function scan(root) {
+    if (root instanceof Element && root.matches("details"))
+      apply(root);
+    root.querySelectorAll?.("details").forEach(apply);
+  }
+  const pending = new Set;
+  let timer = null;
+  function flush() {
+    timer = null;
+    for (const node of pending)
+      scan(node);
+    pending.clear();
+  }
+  const observer = new MutationObserver((records) => {
+    for (const r of records) {
+      for (const n of r.addedNodes)
+        if (n.nodeType === 1)
+          pending.add(n);
+      if (r.type === "characterData" || r.target.nodeType === 1) {
+        const host = (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest("details");
+        if (host)
+          pending.add(host);
+      }
+    }
+    if (pending.size && !timer)
+      timer = setTimeout(flush, 30);
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  registerTag();
+  scan(document);
+  return {
+    setEnabled(next) {
+      if (next === enabled)
+        return;
+      enabled = next;
+      registerTag();
+      scan(document);
+    },
+    rescan() {
+      scan(document);
+    },
+    stop() {
+      observer.disconnect();
+      if (timer)
+        clearTimeout(timer);
+      offTag?.();
+      document.querySelectorAll(`[${ATTR}]`).forEach((el) => el.removeAttribute(ATTR));
+      removeStyle();
+    }
+  };
+}
+
 // src/frontend.ts
 var UI_KEY = "ledger.ui.v1";
 var EXPANDED = { width: 360, height: 520 };
@@ -256,6 +353,7 @@ function setup(ctx) {
   let bodyHtml = renderEmpty("Loading…");
   let disposed = false;
   const send = (msg) => ctx.sendToBackend(msg);
+  const hider = startHider(ctx, true);
   function paint() {
     if (prefs.collapsed) {
       shell.innerHTML = `<button type="button" class="lgr-pill" data-act="expand" aria-label="Expand Ledger" aria-expanded="false">${esc(pillText(last))}</button>`;
@@ -291,6 +389,7 @@ function setup(ctx) {
     send({ type: "ledger:get", chatId, turn: viewTurn });
   }
   function show(msg) {
+    hider.setEnabled(msg.settings.hideInChat);
     if (msg.chatId !== chatId)
       return;
     last = msg;
@@ -305,9 +404,10 @@ function setup(ctx) {
       show(msg);
     else if (msg.type === "ledger:changed" && msg.chatId === chatId)
       request();
-    else if (msg.type === "ledger:settings")
+    else if (msg.type === "ledger:settings") {
+      hider.setEnabled(msg.settings.hideInChat);
       request();
-    else if (msg.type === "ledger:error") {
+    } else if (msg.type === "ledger:error") {
       bodyHtml = renderEmpty(`Ledger error: ${msg.message}`);
       paint();
     }
@@ -364,6 +464,7 @@ function setup(ctx) {
     disposed = true;
     for (const off of offs)
       off();
+    hider.stop();
     shell.removeEventListener("click", onClick);
     shell.removeEventListener("change", onChange);
     widget.destroy();

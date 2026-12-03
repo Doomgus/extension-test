@@ -17,6 +17,7 @@ function sanitize(raw: Partial<LedgerSettings> | null | undefined): LedgerSettin
     injectDepth: Math.max(0, Math.min(50, Math.trunc(Number(s.injectDepth) || 0))),
     includeSyntax: !!s.includeSyntax,
     maxNotes: Math.max(3, Math.min(60, Math.trunc(Number(s.maxNotes) || DEFAULT_SETTINGS.maxNotes))),
+    hideInChat: !!s.hideInChat,
   };
 }
 

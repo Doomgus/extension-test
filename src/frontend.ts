@@ -2,6 +2,7 @@ import type { SpindleFrontendContext } from "lumiverse-spindle-types";
 import type { BackendToFrontend, FrontendToBackend } from "./shared/protocol";
 import type { LedgerSettings } from "./shared/types";
 import { esc, renderEmpty, renderState, STYLES } from "./frontend/view";
+import { startHider } from "./frontend/hide";
 
 type StateMsg = Extract<BackendToFrontend, { type: "ledger:state" }>;
 
@@ -87,6 +88,8 @@ export function setup(ctx: SpindleFrontendContext) {
   let disposed = false;
 
   const send = (msg: FrontendToBackend) => ctx.sendToBackend(msg);
+  // Hide right away with the default; the saved setting arrives with the first state.
+  const hider = startHider(ctx, true);
 
   function paint(): void {
     if (prefs.collapsed) {
@@ -125,6 +128,7 @@ export function setup(ctx: SpindleFrontendContext) {
   }
 
   function show(msg: StateMsg): void {
+    hider.setEnabled(msg.settings.hideInChat);
     if (msg.chatId !== chatId) return;
     last = msg;
     bodyHtml = msg.totalTurns === 0
@@ -138,7 +142,10 @@ export function setup(ctx: SpindleFrontendContext) {
     const msg = raw as BackendToFrontend;
     if (msg.type === "ledger:state") show(msg);
     else if (msg.type === "ledger:changed" && msg.chatId === chatId) request();
-    else if (msg.type === "ledger:settings") request();
+    else if (msg.type === "ledger:settings") {
+      hider.setEnabled(msg.settings.hideInChat);
+      request();
+    }
     else if (msg.type === "ledger:error") {
       bodyHtml = renderEmpty(`Ledger error: ${msg.message}`);
       paint();
@@ -194,6 +201,7 @@ export function setup(ctx: SpindleFrontendContext) {
   return () => {
     disposed = true;
     for (const off of offs) off();
+    hider.stop();
     shell.removeEventListener("click", onClick);
     shell.removeEventListener("change", onChange);
     widget.destroy();
