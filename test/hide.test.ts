@@ -6,51 +6,62 @@ import { stripBlocks } from "../src/shared/parse";
 
 function host() {
   const win = new Window();
-  (globalThis as any).document = win.document;
-  (globalThis as any).MutationObserver = win.MutationObserver;
-  (globalThis as any).Element = win.Element;
+  const g = globalThis as any;
+  g.document = win.document;
+  g.MutationObserver = win.MutationObserver;
+  g.Element = win.Element;
+  g.HTMLElement = win.HTMLElement;
+  g.ShadowRoot = win.ShadowRoot;
   win.document.body.innerHTML = `
-    <div class="bubble" data-mid="m1">
+    <div class="bubble" data-message-id="m1">
       <p>Prose.</p>
       <details><summary>📓 GM'S NOTEBOOK · #4</summary>- [T] x</details>
-      <details><summary>💚</summary>Elen↔JohDav +1/0/0</details>
       <details><summary>Spoiler</summary>keep me</details>
+      <div class="island"></div>
     </div>
     <details class="outside"><summary>📓 GM'S NOTEBOOK · #1</summary>not a message</details>`;
+  // Lumiverse renders message HTML containing <style> inside an open shadow root.
+  const island = win.document.querySelector(".island")!.attachShadow({ mode: "open" });
+  island.innerHTML = `<style>.x{}</style><details><summary>NPC THOUGHTS</summary>t</details><details><summary>💚</summary>Elen↔JohDav +1/0/0</details>`;
+
   const tags: any[] = [];
-  let styles = 0;
   const ctx: any = {
-    dom: {
-      addStyle: () => { styles++; return () => { styles--; }; },
-      getMessageId: (el: Element) => el.closest("[data-mid]")?.getAttribute("data-mid") ?? null,
-    },
+    dom: { getMessageId: (el: Element) => el.closest("[data-message-id]")?.getAttribute("data-message-id") ?? null },
     messages: {
       registerTagInterceptor: (o: any) => { tags.push(o); return () => tags.splice(tags.indexOf(o), 1); },
     },
   };
-  return { win, ctx, tags, styles: () => styles };
+  return { win, ctx, tags, island };
 }
 
-const hidden = (win: Window) => [...win.document.querySelectorAll("[data-lgr-hidden] > summary")].map((s) => s.textContent);
+function hiddenSummaries(win: Window, island: ShadowRoot): string[] {
+  const all: any[] = [...win.document.querySelectorAll("details"), ...island.querySelectorAll("details")];
+  return all.filter((d) => (d as any).style.display === "none").map((d) => d.querySelector("summary")!.textContent!);
+}
 
 describe("hiding tracker blocks in chat", () => {
-  test("hides old tracker <details> inside messages only, keeps spoilers", () => {
+  test("hides tracker <details> in messages, including inside HTML islands; keeps spoilers", () => {
     const h = host();
     const hider = startHider(h.ctx, true);
-    expect(hidden(h.win)).toEqual(["📓 GM'S NOTEBOOK · #4", "💚"]);
+    expect(hiddenSummaries(h.win, h.island as any)).toEqual(["📓 GM'S NOTEBOOK · #4", "💚"]);
     expect(h.tags).toEqual([{ tagName: "ledger", removeFromMessage: true }]);
     hider.stop();
   });
 
-  test("blocks rendered later are hidden too", async () => {
+  test("blocks rendered later are hidden too, in the page and in islands", async () => {
     const h = host();
     const hider = startHider(h.ctx, true);
     const bubble = h.win.document.createElement("div");
-    bubble.setAttribute("data-mid", "m2");
+    bubble.setAttribute("data-message-id", "m2");
     bubble.innerHTML = `<details><summary>📓 Δ</summary>+T new</details>`;
     h.win.document.body.appendChild(bubble);
-    await new Promise((r) => setTimeout(r, 60));
-    expect(hidden(h.win)).toContain("📓 Δ");
+    const later = h.win.document.createElement("details");
+    later.innerHTML = `<summary>💚</summary>A↔B +2/0/0`;
+    h.island.appendChild(later);
+    await new Promise((r) => setTimeout(r, 80));
+    const hidden = hiddenSummaries(h.win, h.island as any);
+    expect(hidden).toContain("📓 Δ");
+    expect(hidden.filter((s) => s === "💚")).toHaveLength(2);
     hider.stop();
   });
 
@@ -58,13 +69,12 @@ describe("hiding tracker blocks in chat", () => {
     const h = host();
     const hider = startHider(h.ctx, true);
     hider.setEnabled(false);
-    expect(hidden(h.win)).toEqual([]);
+    expect(hiddenSummaries(h.win, h.island as any)).toEqual([]);
     expect(h.tags).toHaveLength(0);
     hider.setEnabled(true);
-    expect(hidden(h.win)).toHaveLength(2);
+    expect(hiddenSummaries(h.win, h.island as any)).toHaveLength(2);
     hider.stop();
-    expect(hidden(h.win)).toEqual([]);
-    expect(h.styles()).toBe(0);
+    expect(hiddenSummaries(h.win, h.island as any)).toEqual([]);
     expect(h.tags).toHaveLength(0);
   });
 });

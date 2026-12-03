@@ -129,6 +129,7 @@ export function setup(ctx: SpindleFrontendContext) {
 
   function show(msg: StateMsg): void {
     hider.setEnabled(msg.settings.hideInChat);
+    hider.rescan();
     if (msg.chatId !== chatId) return;
     last = msg;
     bodyHtml = msg.totalTurns === 0

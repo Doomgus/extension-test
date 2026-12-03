@@ -105,9 +105,11 @@ describe("frontend lifecycle", () => {
     (globalThis as any).localStorage = win.localStorage;
     (globalThis as any).MutationObserver = win.MutationObserver;
     (globalThis as any).Element = win.Element;
+    (globalThis as any).HTMLElement = win.HTMLElement;
+    (globalThis as any).ShadowRoot = win.ShadowRoot;
     const { setup } = await import("../src/frontend");
     const tagRegs: any[] = [];
-    let styleRemoved = 0;
+
 
     const sent: any[] = [];
     let backendCb: Handler | null = null;
@@ -134,7 +136,7 @@ describe("frontend lifecycle", () => {
         },
       },
       dom: {
-        addStyle: () => () => { styleRemoved++; },
+
         getMessageId: () => null,
       },
       messages: {
@@ -180,7 +182,7 @@ describe("frontend lifecycle", () => {
     expect(tagRegs).toHaveLength(0);
 
     teardown();
-    expect(styleRemoved).toBe(1);
+
     expect(destroyed).toBe(true);
     expect(offs.drag).toBe(1);
     expect(offs.backend).toBe(1);

@@ -213,10 +213,12 @@ var PAIR_RE = new RegExp(`^${HANDLE}(?:\\(([^)]*)\\))?\\s*${ARROW}\\s*${HANDLE}(
 
 // src/frontend/hide.ts
 var ATTR = "data-lgr-hidden";
+var OBSERVE = { childList: true, subtree: true, characterData: true };
 function startHider(ctx, initiallyEnabled) {
   let enabled = initiallyEnabled;
   let offTag = null;
-  const removeStyle = ctx.dom.addStyle(`details[${ATTR}]{display:none}`);
+  const hiddenEls = new Set;
+  const observedRoots = new WeakSet;
   function registerTag() {
     offTag?.();
     offTag = enabled ? ctx.messages.registerTagInterceptor({ tagName: "ledger", removeFromMessage: true }, () => {}) : null;
@@ -226,31 +228,61 @@ function startHider(ctx, initiallyEnabled) {
     return !!summary && classifySummary(summary.innerHTML) !== null;
   }
   function inMessage(el) {
-    try {
-      return ctx.dom.getMessageId(el) !== null;
-    } catch {
-      return false;
+    let node = el;
+    while (node) {
+      try {
+        if (ctx.dom.getMessageId(node) !== null)
+          return true;
+      } catch {
+        return false;
+      }
+      const root = node.getRootNode();
+      node = root instanceof ShadowRoot ? root.host : null;
     }
+    return false;
+  }
+  function hide(el) {
+    el.setAttribute(ATTR, "");
+    el.style.setProperty("display", "none", "important");
+    hiddenEls.add(el);
+  }
+  function unhide(el) {
+    el.removeAttribute(ATTR);
+    el.style.removeProperty("display");
+    hiddenEls.delete(el);
   }
   function apply(el) {
-    if (!inMessage(el) || !isTracker(el))
+    if (!(el instanceof HTMLElement) || !isTracker(el) || !inMessage(el))
       return;
     if (enabled)
-      el.setAttribute(ATTR, "");
-    else
-      el.removeAttribute(ATTR);
+      hide(el);
+    else if (el.hasAttribute(ATTR))
+      unhide(el);
   }
   function scan(root) {
     if (root instanceof Element && root.matches("details"))
       apply(root);
-    root.querySelectorAll?.("details").forEach(apply);
+    root.querySelectorAll("details").forEach(apply);
+    const hosts = root.querySelectorAll("*");
+    const self = root instanceof Element && root.shadowRoot ? [root] : [];
+    for (const host of [...self, ...hosts]) {
+      const shadow = host.shadowRoot;
+      if (!shadow || !inMessage(host))
+        continue;
+      if (!observedRoots.has(shadow)) {
+        observedRoots.add(shadow);
+        observer.observe(shadow, OBSERVE);
+      }
+      scan(shadow);
+    }
   }
   const pending = new Set;
   let timer = null;
   function flush() {
     timer = null;
     for (const node of pending)
-      scan(node);
+      if (node.isConnected)
+        scan(node);
     pending.clear();
   }
   const observer = new MutationObserver((records) => {
@@ -258,16 +290,15 @@ function startHider(ctx, initiallyEnabled) {
       for (const n of r.addedNodes)
         if (n.nodeType === 1)
           pending.add(n);
-      if (r.type === "characterData" || r.target.nodeType === 1) {
-        const host = (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest("details");
-        if (host)
-          pending.add(host);
-      }
+      const target = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+      const host = target?.closest("details");
+      if (host)
+        pending.add(host);
     }
     if (pending.size && !timer)
       timer = setTimeout(flush, 30);
   });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  observer.observe(document.body, OBSERVE);
   registerTag();
   scan(document);
   return {
@@ -276,6 +307,9 @@ function startHider(ctx, initiallyEnabled) {
         return;
       enabled = next;
       registerTag();
+      if (!enabled)
+        for (const el of [...hiddenEls])
+          unhide(el);
       scan(document);
     },
     rescan() {
@@ -286,8 +320,8 @@ function startHider(ctx, initiallyEnabled) {
       if (timer)
         clearTimeout(timer);
       offTag?.();
-      document.querySelectorAll(`[${ATTR}]`).forEach((el) => el.removeAttribute(ATTR));
-      removeStyle();
+      for (const el of [...hiddenEls])
+        unhide(el);
     }
   };
 }
@@ -390,6 +424,7 @@ function setup(ctx) {
   }
   function show(msg) {
     hider.setEnabled(msg.settings.hideInChat);
+    hider.rescan();
     if (msg.chatId !== chatId)
       return;
     last = msg;
