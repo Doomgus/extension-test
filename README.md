@@ -69,7 +69,7 @@ Also accepted: `<ledger>…</ledger>` as a delta block, `💚 Δ` as a summary, 
 
 1. Build with `bun run build`. This writes `dist/backend.js` and `dist/frontend.js`.
 2. Install the folder (or the ZIP) as a Lumiverse extension.
-3. Grant the permissions: `interceptor` (prompt changes), `chats` (read messages) and `ui_panels` (floating window).
+3. Grant the permissions: `interceptor` (prompt changes), `chats` and `chat_mutation` (reading the chat's messages; Lumiverse gates message reads behind `chat_mutation`, but Ledger never writes to chats) and `ui_panels` (floating window).
 
 ## Develop
 
