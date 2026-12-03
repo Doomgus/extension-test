@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseMessage, stripBlocks } from "../src/shared/parse";
 import { fold, renderCurrentInfo } from "../src/shared/engine";
-import { applyBondChange, newBond, threshold } from "../src/shared/bonds";
+import { applyBondChange, newBond, threshold, tierLabel } from "../src/shared/bonds";
 
 const delta = (...lines: string[]) => `Narration here.\n\n<details><summary>📓 Δ</summary>\n${lines.join("<br>\n")}\n</details>\n\n<cyoa>1. Go</cyoa>`;
 
@@ -110,6 +110,12 @@ describe("bond rules", () => {
     b.tropesB = ["kuro"];
     b.families = ["crew", "prot"];
     expect(threshold(b)).toBe(2);
+  });
+
+  test("tiers from +12 use platonic names unless rom", () => {
+    expect([12, 15, 18, 20].map((v) => tierLabel(v))).toEqual(["ride-or-die", "chosen family", "vow offered", "unbreakable vow"]);
+    expect([12, 15, 18, 20].map((v) => tierLabel(v, true))).toEqual(["intimate", "devoted", "proposal-ready", "bonded for life"]);
+    expect(tierLabel(10)).toBe(tierLabel(10, true));
   });
 
   test("trope and family offsets stack", () => {

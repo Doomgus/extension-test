@@ -34,7 +34,11 @@ export function newBond(a: string, b: string): Bond {
   };
 }
 
-export function tierLabel(bond: number): string {
+/**
+ * Tier name for a BOND value. From +12 up the prompt's tiers have a platonic
+ * and a romantic branch; pairs without rom get the platonic wording.
+ */
+export function tierLabel(bond: number, rom = false): string {
   if (bond <= -9) return "vendetta";
   if (bond <= -6) return "malice";
   if (bond <= -4) return "hostile";
@@ -43,10 +47,10 @@ export function tierLabel(bond: number): string {
   if (bond <= 4) return "cordial";
   if (bond <= 8) return "warm";
   if (bond <= 11) return "close";
-  if (bond <= 14) return "intimate";
-  if (bond <= 17) return "devoted";
-  if (bond <= 19) return "proposal-ready";
-  return "bonded";
+  if (bond <= 14) return rom ? "intimate" : "ride-or-die";
+  if (bond <= 17) return rom ? "devoted" : "chosen family";
+  if (bond <= 19) return rom ? "proposal-ready" : "vow offered";
+  return rom ? "bonded for life" : "unbreakable vow";
 }
 
 function tropeOffset(code: string, b: Bond): number {

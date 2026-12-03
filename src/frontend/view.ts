@@ -70,12 +70,12 @@ function bondCard(b: Bond, colors: Map<string, string>): string {
     b.needsRepair ? `<span class="lgr-tag lgr-tag--warn">needs repair</span>` : "",
     b.obsessive ? `<span class="lgr-tag lgr-tag--warn">obsessive</span>` : "",
   ].join("");
-  const search = `${b.a} ${b.b} ${b.tropesA.join(" ")} ${b.tropesB.join(" ")} ${b.families.join(" ")} ${tierLabel(b.bond)}`.toLowerCase();
+  const search = `${b.a} ${b.b} ${b.tropesA.join(" ")} ${b.tropesB.join(" ")} ${b.families.join(" ")} ${tierLabel(b.bond, b.rom)}`.toLowerCase();
   return `
     <li class="lgr-bond lgr-tone--${tone(b.bond)}" data-search="${esc(search)}">
       <div class="lgr-bond__head">
         <div class="lgr-bond__pair">${name(b.a, b.tropesA)}<span class="lgr-arrow" aria-hidden="true">↔</span><span class="lgr-sr"> and </span>${name(b.b, b.tropesB)}</div>
-        <div class="lgr-bond__score"><b>${b.bond > 0 ? "+" : ""}${b.bond}</b><span>${esc(tierLabel(b.bond))}</span></div>
+        <div class="lgr-bond__score"><b>${b.bond > 0 ? "+" : ""}${b.bond}</b><span>${esc(tierLabel(b.bond, b.rom))}</span></div>
       </div>
       ${meter(b)}
       <div class="lgr-bond__stats">

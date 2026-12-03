@@ -172,7 +172,7 @@ export function renderCurrentInfo(s: LedgerState, includeSyntax: boolean): strin
   lines.push("💚 BONDS (BOND/Sparks/Grudge · Sparks needed for next BOND · tier)");
   if (!s.bonds.length) lines.push("∅");
   for (const b of s.bonds) {
-    const notes: string[] = [`next at ${threshold(b)}`, tierLabel(b.bond)];
+    const notes: string[] = [`next at ${threshold(b)}`, tierLabel(b.bond, b.rom)];
     if (b.needsRepair) notes.push("climb locked until sincere repair");
     if (b.obsessive) notes.push("obsessive");
     lines.push(`${formatBond(b)} · ${notes.join(" · ")}`);

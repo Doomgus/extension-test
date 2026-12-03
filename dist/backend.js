@@ -42,7 +42,7 @@ function newBond(a, b) {
     obsessive: false
   };
 }
-function tierLabel(bond) {
+function tierLabel(bond, rom = false) {
   if (bond <= -9)
     return "vendetta";
   if (bond <= -6)
@@ -60,12 +60,12 @@ function tierLabel(bond) {
   if (bond <= 11)
     return "close";
   if (bond <= 14)
-    return "intimate";
+    return rom ? "intimate" : "ride-or-die";
   if (bond <= 17)
-    return "devoted";
+    return rom ? "devoted" : "chosen family";
   if (bond <= 19)
-    return "proposal-ready";
-  return "bonded";
+    return rom ? "proposal-ready" : "vow offered";
+  return rom ? "bonded for life" : "unbreakable vow";
 }
 function tropeOffset(code, b) {
   switch (code) {
@@ -597,7 +597,7 @@ function renderCurrentInfo(s, includeSyntax) {
   if (!s.bonds.length)
     lines.push("\u2205");
   for (const b of s.bonds) {
-    const notes = [`next at ${threshold(b)}`, tierLabel(b.bond)];
+    const notes = [`next at ${threshold(b)}`, tierLabel(b.bond, b.rom)];
     if (b.needsRepair)
       notes.push("climb locked until sincere repair");
     if (b.obsessive)

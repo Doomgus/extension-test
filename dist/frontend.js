@@ -16,7 +16,7 @@ var TROPES = new Set([
   "kokudere"
 ]);
 var FAMILIES = new Set(["foe", "pine", "prot", "obst", "fake", "hist", "fate", "crew", "comp"]);
-function tierLabel(bond) {
+function tierLabel(bond, rom = false) {
   if (bond <= -9)
     return "vendetta";
   if (bond <= -6)
@@ -34,12 +34,12 @@ function tierLabel(bond) {
   if (bond <= 11)
     return "close";
   if (bond <= 14)
-    return "intimate";
+    return rom ? "intimate" : "ride-or-die";
   if (bond <= 17)
-    return "devoted";
+    return rom ? "devoted" : "chosen family";
   if (bond <= 19)
-    return "proposal-ready";
-  return "bonded";
+    return rom ? "proposal-ready" : "vow offered";
+  return rom ? "bonded for life" : "unbreakable vow";
 }
 function tropeOffset(code, b) {
   switch (code) {
@@ -130,12 +130,12 @@ function bondCard(b, colors) {
     b.needsRepair ? `<span class="lgr-tag lgr-tag--warn">needs repair</span>` : "",
     b.obsessive ? `<span class="lgr-tag lgr-tag--warn">obsessive</span>` : ""
   ].join("");
-  const search = `${b.a} ${b.b} ${b.tropesA.join(" ")} ${b.tropesB.join(" ")} ${b.families.join(" ")} ${tierLabel(b.bond)}`.toLowerCase();
+  const search = `${b.a} ${b.b} ${b.tropesA.join(" ")} ${b.tropesB.join(" ")} ${b.families.join(" ")} ${tierLabel(b.bond, b.rom)}`.toLowerCase();
   return `
     <li class="lgr-bond lgr-tone--${tone(b.bond)}" data-search="${esc(search)}">
       <div class="lgr-bond__head">
         <div class="lgr-bond__pair">${name(b.a, b.tropesA)}<span class="lgr-arrow" aria-hidden="true">↔</span><span class="lgr-sr"> and </span>${name(b.b, b.tropesB)}</div>
-        <div class="lgr-bond__score"><b>${b.bond > 0 ? "+" : ""}${b.bond}</b><span>${esc(tierLabel(b.bond))}</span></div>
+        <div class="lgr-bond__score"><b>${b.bond > 0 ? "+" : ""}${b.bond}</b><span>${esc(tierLabel(b.bond, b.rom))}</span></div>
       </div>
       ${meter(b)}
       <div class="lgr-bond__stats">
