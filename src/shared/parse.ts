@@ -92,11 +92,13 @@ export function parsePair(line: string): BondChange | null {
   let rest = m[5] ?? "";
 
   const fams: string[] = [];
+  let sawFamilies = false;
   rest = rest.replace(/\[([^\]]*)\]/g, (_, inner: string) => {
+    sawFamilies = true;
     fams.push(...inner.split(/[,\s]+/).map((f) => f.trim().toLowerCase()).filter(Boolean));
     return " ";
   });
-  if (fams.length) change.families = fams;
+  if (sawFamilies) change.families = fams;
   rest = rest.replace(/\([^)]*\)/g, " ").replace(/(?:\/\/|—|–).*$/, " ");
 
   for (const raw of rest.split(/\s+/).filter(Boolean)) {

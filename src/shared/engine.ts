@@ -1,6 +1,6 @@
 import { applyBondChange, formatBond, mergeChanges, newBond, samePair, threshold, tierLabel } from "./bonds";
-import { parseMessage } from "./parse";
-import type { BondChange, LedgerState, Note, NoteKind, Op } from "./types";
+import { parseDeltaLine, parseMessage } from "./parse";
+import type { BondChange, LedgerState, ManualEdit, Note, NoteKind, Op } from "./types";
 
 export function emptyState(): LedgerState {
   return {
@@ -26,10 +26,14 @@ function prune(s: LedgerState, maxNotes: number): void {
   }
 }
 
-/** Apply every op from one message as one ledger turn. */
-export function applyTurn(s: LedgerState, ops: Op[], maxNotes: number): void {
-  s.turn += 1;
-  const warn = (m: string) => s.warnings.push(`#${s.turn}: ${m}`);
+/**
+ * Apply every op from one message as one ledger turn. Manual edits pass
+ * `countTurn: false`: they change the state without adding a turn.
+ */
+export function applyTurn(s: LedgerState, ops: Op[], maxNotes: number, countTurn = true): void {
+  if (countTurn) s.turn += 1;
+  const tag = countTurn ? `#${s.turn}` : `#${s.turn} edit`;
+  const warn = (m: string) => s.warnings.push(`${tag}: ${m}`);
   const bondOps = new Map<string, BondChange[]>();
 
   for (const op of ops) {
@@ -116,6 +120,30 @@ export function applyTurn(s: LedgerState, ops: Op[], maxNotes: number): void {
 export interface SourceMessage {
   id: string;
   text: string;
+  /** index_in_chat; defaults to the array position. */
+  index?: number;
+}
+
+/** Ops of a manual edit, parsed with the footer syntax. */
+export function editOps(e: ManualEdit): Op[] {
+  return e.lines.flatMap(parseDeltaLine);
+}
+
+/** Array position each edit follows (-1 = before every message). */
+function anchorEdits(messages: SourceMessage[], edits: ManualEdit[]): Map<number, ManualEdit[]> {
+  const out = new Map<number, ManualEdit[]>();
+  for (const e of [...edits].sort((x, y) => x.at - y.at)) {
+    let pos = e.after ? messages.findIndex((m) => m.id === e.after) : -1;
+    if (pos < 0) {
+      // Anchor gone (deleted, or cut for a reroll): fall back to its old position.
+      pos = -1;
+      messages.forEach((m, i) => {
+        if ((m.index ?? i) <= e.afterIndex) pos = i;
+      });
+    }
+    out.set(pos, [...(out.get(pos) ?? []), e]);
+  }
+  return out;
 }
 
 export interface FoldResult {
@@ -129,15 +157,22 @@ export interface FoldResult {
  * first. Because nothing else is stored, swiping, editing or deleting a
  * message automatically rolls its changes back.
  */
-export function fold(messages: SourceMessage[], maxNotes: number, upToTurn?: number): FoldResult {
+export function fold(messages: SourceMessage[], maxNotes: number, upToTurn?: number, edits: ManualEdit[] = []): FoldResult {
   const state = emptyState();
   const turnMessages: string[] = [];
-  for (const m of messages) {
+  const anchored = anchorEdits(messages, edits);
+  const applyEdits = (pos: number) => {
+    for (const e of anchored.get(pos) ?? []) applyTurn(state, editOps(e), maxNotes, false);
+  };
+  applyEdits(-1);
+  for (let i = 0; i < messages.length; i++) {
     if (upToTurn !== undefined && state.turn >= upToTurn) break;
-    const ops = parseMessage(m.text);
-    if (!ops) continue;
-    applyTurn(state, ops, maxNotes);
-    turnMessages.push(m.id);
+    const ops = parseMessage(messages[i]!.text);
+    if (ops) {
+      applyTurn(state, ops, maxNotes);
+      turnMessages.push(messages[i]!.id);
+    }
+    applyEdits(i);
   }
   return { state, turnMessages };
 }

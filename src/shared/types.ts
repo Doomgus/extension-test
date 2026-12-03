@@ -115,3 +115,20 @@ export const DEFAULT_SETTINGS: LedgerSettings = {
   maxNotes: 15,
   hideInChat: true,
 };
+
+/**
+ * A change made by hand in the Ledger window. Stored per chat beside the
+ * messages and applied right after the message it was made after, so swipes
+ * and rerolls of later replies keep it.
+ */
+export interface ManualEdit {
+  id: string;
+  /** Message id the edit follows; null when the chat was empty. */
+  after: string | null;
+  /** index_in_chat of that message, used if the message is gone. */
+  afterIndex: number;
+  /** Delta lines, same syntax as a <ledger> footer. */
+  lines: string[];
+  /** Epoch ms. */
+  at: number;
+}

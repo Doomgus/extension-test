@@ -93,3 +93,7 @@ Tests cover the parser, every numeric bond rule, swipe/delete rollback, and the 
 ## Rollback
 
 Disable or uninstall the extension and restore your previous notebook/bonds prompt blocks. The extension never writes to chats, so no data needs cleaning.
+
+## Editing by hand
+
+On the latest turn, use **✎** on a bond card or note, or **+ NEW BOND** / **+ NEW NOTE**, to change the ledger yourself. You can set BOND/Sparks/Grudge, tropes, families, rom and needs-repair, or add, rewrite and delete reminders, threads and checks. Edits are stored per chat (`edits/<chatId>.json` in Ledger's user storage) and apply right after the message that was latest when you made them, so swipes and rerolls keep them, and the AI sees them in Current Info. Every edit is listed under **⚙ → Manual edits** with an **Undo** button. Creating edit ids needs a Lumiverse host with the `uuid-v1` capability.

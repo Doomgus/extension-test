@@ -126,7 +126,51 @@ function bondCells(bond) {
 function row(cls, key, value, title = "") {
   return `<div class="lgr-row lgr-row--${cls}"${title ? ` title="${esc(title)}"` : ""}><span class="lgr-k">${key}</span><span class="lgr-v">${value}</span></div>`;
 }
-function bondCard(b, colors) {
+var editBtn = (target, label) => `<button type="button" class="lgr-ico" data-act="edit" data-target="${esc(target)}" aria-label="${esc(label)}" title="Edit">✎</button>`;
+function field(label, input, wide = false) {
+  return `<label class="lgr-field2${wide ? " lgr-field2--wide" : ""}"><span>${label}</span>${input}</label>`;
+}
+var num = (name, value, min, max) => `<input type="number" name="${name}" value="${value}" min="${min}" max="${max}" step="1" required>`;
+var text = (name, value, placeholder = "", extra = "") => `<input type="text" name="${name}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"${extra}>`;
+var TROPE_HINT = [...TROPES].join(" ");
+var FAMILY_HINT = [...FAMILIES].join(" ");
+function bondForm(b) {
+  const v = b ?? { a: "", b: "", tropesA: [], tropesB: [], bond: 0, sparks: 0, grudge: 0, rom: false, families: [], needsRepair: false };
+  const names = b ? `<div class="lgr-pair"><span class="lgr-chip">${esc(b.a)}</span><span class="lgr-link" aria-hidden="true">⟷</span><span class="lgr-chip">${esc(b.b)}</span></div>` : `<div class="lgr-fields">${field("NAME A", text("a", "", "e.g. NarUzu", " required"))}${field("NAME B", text("b", "", "e.g. SakHar", " required"))}</div>`;
+  return `
+    <li class="lgr-card lgr-bond lgr-editing">
+      <form class="lgr-form" data-form="bond"${b ? ` data-a="${esc(b.a)}" data-b="${esc(b.b)}" data-repair="${b.needsRepair ? 1 : 0}"` : ""}>
+        <div class="lgr-form__title">${b ? "// EDIT BOND" : "// NEW BOND"}</div>
+        ${names}
+        <div class="lgr-fields lgr-fields--3">
+          ${field("BOND", num("bond", v.bond, -10, 20))}
+          ${field("SPARK", num("sparks", v.sparks, 0, 40))}
+          ${field("GRUDGE", num("grudge", v.grudge, 0, 5))}
+        </div>
+        <div class="lgr-fields">
+          ${field(b ? `${esc(b.a)} TROPES` : "A TROPES", text("tropesA", v.tropesA.join(", "), "tsun, yan"))}
+          ${field(b ? `${esc(b.b)} TROPES` : "B TROPES", text("tropesB", v.tropesB.join(", "), "kuu"))}
+        </div>
+        <div class="lgr-fields">
+          ${field("FAMILY", text("families", v.families.join(", "), "crew, pine"))}
+          <div class="lgr-checks">
+            <label><input type="checkbox" name="rom"${v.rom ? " checked" : ""}> ROM</label>
+            ${b?.needsRepair ? `<label title="Untick after a sincere repair beat"><input type="checkbox" name="needsRepair" checked> NEEDS REPAIR</label>` : ""}
+          </div>
+        </div>
+        <p class="lgr-hint">tropes: ${esc(TROPE_HINT)}<br>families: ${esc(FAMILY_HINT)}</p>
+        <p class="lgr-form__err" role="alert" hidden></p>
+        <div class="lgr-actions">
+          <button type="submit" class="lgr-btn lgr-btn--primary">SAVE</button>
+          <button type="button" class="lgr-btn" data-act="cancel">CANCEL</button>
+          ${b ? `<span class="lgr-spacer"></span><button type="button" class="lgr-btn lgr-btn--danger" data-act="delete-bond">DELETE</button>` : ""}
+        </div>
+      </form>
+    </li>`;
+}
+function bondCard(b, colors, ui, canEdit) {
+  if (canEdit && ui.editing === `bond:${b.key}`)
+    return bondForm(b);
   const chip = (h, tropes) => {
     const c = colors.get(h);
     return `<span class="lgr-chip"${c ? ` style="--nm:${c}"` : ""}>${esc(h)}</span>${tropes.length ? `<span class="lgr-trope">${esc(tropes.join("·"))}</span>` : ""}`;
@@ -145,6 +189,7 @@ function bondCard(b, colors) {
       <div class="lgr-head">
         <div class="lgr-pair">${chip(b.a, b.tropesA)}<span class="lgr-link" aria-hidden="true">⟷</span><span class="lgr-sr"> and </span>${chip(b.b, b.tropesB)}${tags ? `<span class="lgr-tags">${tags}</span>` : ""}</div>
         <div class="lgr-score"><b>${b.bond > 0 ? "+" : ""}${b.bond}</b><span>${esc(tier)}</span></div>
+        ${canEdit ? editBtn(`bond:${b.key}`, `Edit ${b.a} and ${b.b}`) : ""}
       </div>
       <div class="lgr-grid">
         ${row("bond", "BOND", `<span class="lgr-cells lgr-cells--bond" role="meter" aria-label="BOND ${b.bond} on a scale of -10 to +20" aria-valuemin="-10" aria-valuemax="20" aria-valuenow="${b.bond}">${bondCells(b.bond)}</span>`)}
@@ -156,25 +201,46 @@ function bondCard(b, colors) {
 function section(title, count, body) {
   return `<h3 class="lgr-h">${esc(title)}${count === null ? "" : ` <span class="lgr-count">${count}</span>`}</h3>${body}`;
 }
-function bondsTab(msg, ui) {
+function bondsTab(msg, ui, canEdit) {
   const bonds = [...msg.state.bonds].sort((x, y) => y.bond - x.bond || y.sparks - x.sparks);
-  if (!bonds.length)
-    return `<p class="lgr-empty">No bonds yet. They appear once a reply writes a \uD83D\uDC9A block or a B line.</p>`;
   const colors = paletteColors(msg.state.palette);
-  return `
-    <input class="lgr-filter" type="search" data-filter placeholder="filter: name, trope, tier" aria-label="Filter bonds" value="${esc(ui.filter)}">
-    <ul class="lgr-list">${bonds.map((b) => bondCard(b, colors)).join("")}</ul>
+  const adding = canEdit && ui.editing === "bond:new";
+  const toolbar = `<div class="lgr-toolbar">
+      ${bonds.length ? `<input class="lgr-filter" type="search" data-filter placeholder="filter: name, trope, tier" aria-label="Filter bonds" value="${esc(ui.filter)}">` : `<span class="lgr-spacer"></span>`}
+      ${canEdit && !adding ? `<button type="button" class="lgr-btn" data-act="edit" data-target="bond:new">+ NEW BOND</button>` : ""}
+    </div>`;
+  if (!bonds.length && !adding)
+    return `${toolbar}<p class="lgr-empty">No bonds yet. They appear once a reply writes a \uD83D\uDC9A block or a B line.</p>`;
+  return `${toolbar}
+    <ul class="lgr-list">${adding ? bondForm(null) : ""}${bonds.map((b) => bondCard(b, colors, ui, canEdit)).join("")}</ul>
     <p class="lgr-empty lgr-nomatch" hidden>No bonds match.</p>`;
 }
-function notesTab(msg) {
+function noteForm(n) {
+  const kinds = ["T", "R", "D"].map((k) => `<option value="${k}">${k === "D" ? "Debug check" : KIND[k].label.replace(/s$/, "")}</option>`).join("");
+  return `
+    <form class="lgr-form lgr-form--note" data-form="note"${n ? ` data-id="${esc(n.id)}"` : ""}>
+      ${n ? `<div class="lgr-form__title">// EDIT ${esc(n.id)}</div>` : `<div class="lgr-fields">${field("TYPE", `<select name="kind">${kinds}</select>`, true)}</div>`}
+      <textarea name="text" rows="3" required placeholder="One or two crisp sentences. Handles only (NarUzu, Tsun).">${esc(n?.text ?? "")}</textarea>
+      <p class="lgr-form__err" role="alert" hidden></p>
+      <div class="lgr-actions">
+        <button type="submit" class="lgr-btn lgr-btn--primary">SAVE</button>
+        <button type="button" class="lgr-btn" data-act="cancel">CANCEL</button>
+        ${n ? `<span class="lgr-spacer"></span><button type="button" class="lgr-btn lgr-btn--danger" data-act="delete-note" data-id="${esc(n.id)}">DELETE</button>` : ""}
+      </div>
+    </form>`;
+}
+function notesTab(msg, ui, canEdit) {
   const s = msg.state;
+  const adding = canEdit && ui.editing === "note:new";
+  const toolbar = canEdit ? `<div class="lgr-toolbar"><span class="lgr-spacer"></span>${adding ? "" : `<button type="button" class="lgr-btn" data-act="edit" data-target="note:new">+ NEW NOTE</button>`}</div>` : "";
+  const add = adding ? `<div class="lgr-card lgr-editing">${noteForm(null)}</div>` : "";
   if (!s.notes.length)
-    return `<p class="lgr-empty">The notebook is empty.</p>`;
-  return ["T", "R", "D"].map((k) => {
+    return `${toolbar}${add}${adding ? "" : `<p class="lgr-empty">The notebook is empty.</p>`}`;
+  return toolbar + add + ["T", "R", "D"].map((k) => {
     const list = s.notes.filter((n) => n.kind === k);
     if (!list.length)
       return "";
-    return section(KIND[k].label, list.length, `<div class="lgr-card lgr-grid">${list.map((n) => row(`note lgr-row--${KIND[k].cls}`, esc(n.id), esc(n.text))).join("")}</div>`);
+    return section(KIND[k].label, list.length, `<div class="lgr-card lgr-grid">${list.map((n) => canEdit && ui.editing === `note:${n.id}` ? noteForm(n) : row(`note lgr-row--${KIND[k].cls}`, esc(n.id), `<span class="lgr-note-text">${esc(n.text)}</span>${canEdit ? editBtn(`note:${n.id}`, `Edit ${n.id}`) : ""}`)).join("")}</div>`);
   }).join("");
 }
 function sceneTab(msg) {
@@ -206,9 +272,19 @@ function settingsForm(s) {
     ${check("includeSyntax", "Include delta syntax cheat sheet")}
     ${num("maxNotes", "Max notebook notes", 3, 60)}</div>`);
 }
+function editsList(edits) {
+  if (!edits.length)
+    return `<p class="lgr-empty">No manual edits. Use ✎ or + NEW on the Bonds and Notes tabs.</p>`;
+  const when = (t) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return `<div class="lgr-card lgr-grid">${[...edits].reverse().map((e) => `
+    <div class="lgr-row lgr-row--edit"><span class="lgr-k">${esc(when(e.at))}</span>
+      <span class="lgr-v"><code class="lgr-code">${e.lines.map(esc).join("<br>")}</code>
+      <button type="button" class="lgr-btn lgr-btn--sm" data-act="undo" data-id="${esc(e.id)}">UNDO</button></span></div>`).join("")}</div>`;
+}
 function moreTab(msg) {
   const w = msg.state.warnings;
   return `${settingsForm(msg.settings)}
+    ${section("Manual edits", msg.edits.length, editsList(msg.edits))}
     ${section("Audit", w.length, w.length ? `<div class="lgr-card lgr-grid">${w.slice(-30).reverse().map((x) => row("audit", "!", esc(x))).join("")}</div>` : `<p class="lgr-empty">Nothing odd so far.</p>`)}`;
 }
 function renderEmpty(message) {
@@ -223,7 +299,8 @@ function renderState(msg, ui) {
     scene: `Scene`,
     more: `⚙︎`
   };
-  const body = ui.tab === "bonds" ? bondsTab(msg, ui) : ui.tab === "notes" ? notesTab(msg) : ui.tab === "scene" ? sceneTab(msg) : moreTab(msg);
+  const canEdit = atLatest;
+  const body = ui.tab === "bonds" ? bondsTab(msg, ui, canEdit) : ui.tab === "notes" ? notesTab(msg, ui, canEdit) : ui.tab === "scene" ? sceneTab(msg) : moreTab(msg);
   return `
     <div class="lgr">
       <div class="lgr-top">
@@ -239,7 +316,7 @@ function renderState(msg, ui) {
           <button type="button" data-act="copy" title="Copy the Current Info block the AI receives">COPY INFO</button>
         </nav>
       </div>
-      ${atLatest ? "" : `<p class="lgr-past">Viewing an earlier turn. The AI always gets the latest.</p>`}
+      ${atLatest ? "" : `<p class="lgr-past">Viewing an earlier turn (read-only). The AI always gets the latest.</p>`}
       <div class="lgr-panel" role="tabpanel">${body}</div>
     </div>`;
 }
@@ -363,6 +440,44 @@ var STYLES = `
 .lgr-field:last-child{border-bottom:0}
 .lgr-field input[type=number]{width:4.5em;font-family:${MONO};font-size:11.5px;color:var(--text);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);border-radius:4px;padding:2px 5px}
 .lgr-field input[type=checkbox]{width:15px;height:15px;accent-color:var(--accent)}
+.lgr-toolbar{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.lgr-toolbar .lgr-filter{flex:1;margin:0}
+.lgr-btn{font-family:${MONO};font-size:10px;font-weight:800;letter-spacing:.12em;padding:4px 10px;min-height:26px;border-radius:5px;white-space:nowrap;
+  border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer;transition:all .15s}
+.lgr-btn:hover{color:var(--accent);border-color:rgba(199,146,234,.4)}
+.lgr-btn--primary{color:var(--accent);background:rgba(199,146,234,.16);border-color:rgba(199,146,234,.45)}
+.lgr-btn--primary:hover{background:rgba(199,146,234,.26)}
+.lgr-btn--danger:hover{color:#ff5c7a;border-color:rgba(255,92,122,.5);background:rgba(255,92,122,.08)}
+.lgr-btn--sm{font-size:9px;padding:1px 7px;min-height:20px;margin-left:auto}
+.lgr-ico{flex:none;width:22px;height:22px;padding:0;border-radius:5px;font-size:11px;line-height:1;color:var(--dim);background:transparent;border:1px solid transparent;cursor:pointer;opacity:.55;transition:all .15s}
+.lgr-card:hover .lgr-ico,.lgr-row:hover .lgr-ico,.lgr-ico:focus-visible{opacity:1}
+.lgr-ico:hover{color:var(--accent);border-color:rgba(199,146,234,.4);background:rgba(199,146,234,.1)}
+.lgr-head .lgr-ico{margin-left:2px}
+.lgr-row--note .lgr-v{display:flex;align-items:flex-start;gap:6px}
+.lgr-note-text{flex:1;min-width:0}
+.lgr-editing{border-color:rgba(199,146,234,.45);background:rgba(199,146,234,.05)}
+.lgr-editing:hover{border-color:rgba(199,146,234,.45);background:rgba(199,146,234,.05)}
+.lgr-form{display:flex;flex-direction:column;gap:8px}
+.lgr-form--note{padding:4px 2px}
+.lgr-form__title{font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--accent)}
+.lgr-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lgr-fields--3{grid-template-columns:1fr 1fr 1fr}
+.lgr-field2{display:flex;flex-direction:column;gap:3px;min-width:0}
+.lgr-field2--wide{grid-column:1/-1}
+.lgr-field2>span{font-size:9px;font-weight:800;letter-spacing:.12em;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lgr-form input[type=text],.lgr-form input[type=number],.lgr-form select,.lgr-form textarea{width:100%;font-family:${MONO};font-size:12px;color:var(--text);
+  background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.1);border-radius:5px;padding:5px 7px}
+.lgr-form textarea{resize:vertical;line-height:1.5;min-height:60px}
+.lgr-form input:focus,.lgr-form select:focus,.lgr-form textarea:focus{outline:none;border-color:rgba(199,146,234,.6);box-shadow:0 0 0 2px rgba(199,146,234,.15)}
+.lgr-checks{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:10px;font-weight:800;letter-spacing:.1em;color:var(--muted)}
+.lgr-checks label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.lgr-checks input{width:14px;height:14px;accent-color:var(--accent)}
+.lgr-hint{margin:0;font-size:9.5px;line-height:1.5;color:var(--dim)}
+.lgr-form__err{margin:0;font-size:11px;color:#ff8a7a}
+.lgr-actions{display:flex;align-items:center;gap:6px}
+.lgr-row--edit{align-items:baseline;--rc:var(--accent);grid-template-columns:7.2em 1fr}
+.lgr-row--edit .lgr-k{font-weight:700;letter-spacing:.02em}
+.lgr-code{font-family:${MONO};font-size:11px;color:var(--text-2);overflow-wrap:anywhere;flex:1;min-width:0}
 .lgr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 `;
 
@@ -557,6 +672,7 @@ function setup(ctx) {
   let last = null;
   let emptyHtml = renderEmpty("Loading…");
   let filter = "";
+  let editing = null;
   let disposed = false;
   const tab = () => prefs.tab && TABS.includes(prefs.tab) ? prefs.tab : "bonds";
   const send = (msg) => ctx.sendToBackend(msg);
@@ -569,7 +685,7 @@ function setup(ctx) {
     const prev = shell.querySelector("input[data-filter]");
     const refocus = !!prev && prev === root.getRootNode().activeElement;
     const scroll = shell.querySelector(".lgr-w__body")?.scrollTop ?? 0;
-    const bodyHtml = emptyHtml ?? (last ? renderState(last, { tab: tab(), filter }) : "");
+    const bodyHtml = emptyHtml ?? (last ? renderState(last, { tab: tab(), filter, editing }) : "");
     shell.innerHTML = `
       <div class="lgr-w__bar">
         <span class="lgr-w__title">${esc(pillText(last))}</span>
@@ -614,6 +730,8 @@ function setup(ctx) {
     if (msg.chatId !== chatId)
       return;
     last = msg;
+    if (editing && shell.querySelector("form.lgr-form"))
+      return;
     emptyHtml = msg.totalTurns === 0 ? renderEmpty("No tracker blocks in this chat yet. They appear after the first reply with a <ledger> footer or a full GM's Notebook / \uD83D\uDC9A block.") : null;
     paint();
   }
@@ -629,6 +747,12 @@ function setup(ctx) {
       hider.setEnabled(msg.settings.hideInChat);
       request();
     } else if (msg.type === "ledger:error") {
+      const err = shell.querySelector(".lgr-form__err");
+      if (editing && err) {
+        err.textContent = msg.message;
+        err.hidden = false;
+        return;
+      }
       emptyHtml = renderEmpty(`Ledger error: ${msg.message}`);
       paint();
     }
@@ -650,8 +774,30 @@ function setup(ctx) {
       shell.querySelector(".lgr-w__body")?.scrollTo?.(0, 0);
       return;
     }
+    if (act === "edit") {
+      editing = btn.dataset.target ?? null;
+      paint();
+      shell.querySelector("form.lgr-form input:not([type=checkbox]), form.lgr-form select, form.lgr-form textarea")?.focus();
+      return;
+    }
+    if (act === "cancel") {
+      editing = null;
+      paint();
+      return;
+    }
     if (!last)
       return;
+    if (act === "delete-bond") {
+      const form = btn.closest("form");
+      return submitLines([`-B ${form?.dataset.a}↔${form?.dataset.b}`]);
+    }
+    if (act === "delete-note")
+      return submitLines([`-${btn.dataset.id}`]);
+    if (act === "undo") {
+      if (chatId && btn.dataset.id)
+        send({ type: "ledger:undo", chatId, id: btn.dataset.id });
+      return;
+    }
     if (act === "prev")
       viewTurn = Math.max(1, last.turn - 1);
     else if (act === "next")
@@ -663,6 +809,50 @@ function setup(ctx) {
       return;
     }
     request();
+  };
+  function submitLines(lines) {
+    if (!chatId)
+      return;
+    send({ type: "ledger:edit", chatId, lines });
+    editing = null;
+    paint();
+  }
+  const HANDLE_OK = /^[^\s()\[\]↔⟷<>,]+$/;
+  const codes = (v) => String(v ?? "").toLowerCase().split(/[,\s]+/).filter(Boolean).join(",");
+  const onSubmit = (e) => {
+    const form = e.target;
+    if (!form.matches("form.lgr-form"))
+      return;
+    e.preventDefault();
+    const fd = new FormData(form);
+    const fail = (m) => {
+      const err = form.querySelector(".lgr-form__err");
+      if (err) {
+        err.textContent = m;
+        err.hidden = false;
+      }
+    };
+    if (form.dataset.form === "note") {
+      const text = String(fd.get("text") ?? "").replace(/\s+/g, " ").trim();
+      if (!text)
+        return fail("Write the note text first.");
+      return submitLines([form.dataset.id ? `~${form.dataset.id} ${text}` : `+${fd.get("kind") ?? "T"} ${text}`]);
+    }
+    const a = (form.dataset.a ?? String(fd.get("a") ?? "")).trim();
+    const b = (form.dataset.b ?? String(fd.get("b") ?? "")).trim();
+    if (!HANDLE_OK.test(a) || !HANDLE_OK.test(b))
+      return fail("Names need to be single handles like NarUzu (no spaces or brackets).");
+    if (a.toLowerCase() === b.toLowerCase())
+      return fail("A bond needs two different characters.");
+    const n = (k, lo, hi) => Math.max(lo, Math.min(hi, Math.trunc(Number(fd.get(k)) || 0)));
+    const repair = form.dataset.repair === "1" && !fd.get("needsRepair") ? " repair" : "";
+    submitLines([`B ${a}(${codes(fd.get("tropesA"))})↔${b}(${codes(fd.get("tropesB"))}) =${n("bond", -10, 20)}/${n("sparks", 0, 40)}/${n("grudge", 0, 5)} [${codes(fd.get("families"))}] ${fd.get("rom") ? "rom" : "-rom"}${repair}`]);
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape" && editing) {
+      editing = null;
+      paint();
+    }
   };
   const onInput = (e) => {
     const input = e.target;
@@ -682,6 +872,8 @@ function setup(ctx) {
   shell.addEventListener("click", onClick);
   shell.addEventListener("change", onChange);
   shell.addEventListener("input", onInput);
+  shell.addEventListener("submit", onSubmit);
+  shell.addEventListener("keydown", onKey);
   const offs = [
     offBackend,
     widget.onDragEnd((pos) => savePrefs({ ...prefs, x: pos.x, y: pos.y }))
@@ -689,8 +881,10 @@ function setup(ctx) {
   for (const event of ["CHAT_SWITCHED", "GENERATION_ENDED", "MESSAGE_SWIPED", "MESSAGE_DELETED", "MESSAGE_EDITED"]) {
     try {
       offs.push(ctx.events.on(event, () => {
-        if (event === "CHAT_SWITCHED")
+        if (event === "CHAT_SWITCHED") {
           viewTurn = undefined;
+          editing = null;
+        }
         request();
       }));
     } catch {}
@@ -705,6 +899,8 @@ function setup(ctx) {
     shell.removeEventListener("click", onClick);
     shell.removeEventListener("change", onChange);
     shell.removeEventListener("input", onInput);
+    shell.removeEventListener("submit", onSubmit);
+    shell.removeEventListener("keydown", onKey);
     widget.destroy();
   };
 }

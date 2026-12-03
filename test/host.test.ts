@@ -18,7 +18,8 @@ let frontendHandler: Handler | null = null;
 const delta = (...lines: string[]) => `Prose.\n<details><summary>📓 Δ</summary>\n${lines.join("<br>\n")}\n</details>`;
 
 (globalThis as any).spindle = {
-  host: { capabilities: {} },
+  host: { capabilities: { "uuid-v1": 1 } },
+  uuid: { v4: async () => "00000000-0000-4000-8000-000000000000", v7: async () => `0190a000-0000-7000-8000-${String(Date.now()).padStart(12, "0")}` },
   registerInterceptor: (h: any) => { interceptor = h; return () => {}; },
   onFrontendMessage: (h: Handler) => { frontendHandler = h; return () => {}; },
   sendToFrontend: (p: unknown) => toFrontend.push(p),
@@ -88,6 +89,23 @@ describe("backend interceptor", () => {
     const msg = toFrontend[0] as any;
     expect(msg).toMatchObject({ type: "ledger:state", turn: 1, totalTurns: 2, messageId: "m1" });
     expect(msg.state.notes).toHaveLength(1);
+  });
+
+  test("manual edits apply, persist and undo", async () => {
+    setChat("hi", delta("+T one", "B Elen↔JohDav s+1"));
+    toFrontend.length = 0;
+    await frontendHandler!({ type: "ledger:edit", chatId: "c", lines: ["B Elen↔JohDav =7/2/0 rom", "+R by hand"] }, "u");
+    let st = toFrontend.at(-1) as any;
+    expect(st.state.bonds[0]).toMatchObject({ bond: 7, sparks: 2, rom: true });
+    expect(st.edits).toHaveLength(1);
+    const res = await interceptor!(history(), ctx());
+    expect(res.messages[res.breakdown[0].messageIndex].content).toContain("R1 by hand");
+    await frontendHandler!({ type: "ledger:edit", chatId: "c", lines: ["nonsense"] }, "u");
+    expect((toFrontend.at(-1) as any).type).toBe("ledger:error");
+    await frontendHandler!({ type: "ledger:undo", chatId: "c", id: st.edits[0].id }, "u");
+    st = toFrontend.at(-1) as any;
+    expect(st.edits).toHaveLength(0);
+    expect(st.state.bonds[0].bond).toBe(0);
   });
 
   test("message events notify the panel", () => {

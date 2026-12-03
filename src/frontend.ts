@@ -90,6 +90,8 @@ export function setup(ctx: SpindleFrontendContext) {
   let last: StateMsg | null = null;
   let emptyHtml: string | null = renderEmpty("Loading…");
   let filter = "";
+  /** Open editor target, e.g. "bond:A↔B" or "note:new". */
+  let editing: string | null = null;
   let disposed = false;
   const tab = (): Tab => (prefs.tab && TABS.includes(prefs.tab) ? prefs.tab : "bonds");
 
@@ -105,7 +107,7 @@ export function setup(ctx: SpindleFrontendContext) {
     const prev = shell.querySelector<HTMLInputElement>("input[data-filter]");
     const refocus = !!prev && prev === (root.getRootNode() as Document | ShadowRoot).activeElement;
     const scroll = shell.querySelector(".lgr-w__body")?.scrollTop ?? 0;
-    const bodyHtml = emptyHtml ?? (last ? renderState(last, { tab: tab(), filter }) : "");
+    const bodyHtml = emptyHtml ?? (last ? renderState(last, { tab: tab(), filter, editing }) : "");
     shell.innerHTML = `
       <div class="lgr-w__bar">
         <span class="lgr-w__title">${esc(pillText(last))}</span>
@@ -150,6 +152,8 @@ export function setup(ctx: SpindleFrontendContext) {
     hider.rescan();
     if (msg.chatId !== chatId) return;
     last = msg;
+    // Don't wipe a half-filled form; the fresh state paints once it closes.
+    if (editing && shell.querySelector("form.lgr-form")) return;
     emptyHtml = msg.totalTurns === 0
       ? renderEmpty("No tracker blocks in this chat yet. They appear after the first reply with a <ledger> footer or a full GM's Notebook / 💚 block.")
       : null;
@@ -166,6 +170,12 @@ export function setup(ctx: SpindleFrontendContext) {
       request();
     }
     else if (msg.type === "ledger:error") {
+      const err = shell.querySelector<HTMLElement>(".lgr-form__err");
+      if (editing && err) {
+        err.textContent = msg.message;
+        err.hidden = false;
+        return;
+      }
       emptyHtml = renderEmpty(`Ledger error: ${msg.message}`);
       paint();
     }
@@ -185,7 +195,27 @@ export function setup(ctx: SpindleFrontendContext) {
       shell.querySelector(".lgr-w__body")?.scrollTo?.(0, 0);
       return;
     }
+    if (act === "edit") {
+      editing = btn.dataset.target ?? null;
+      paint();
+      shell.querySelector<HTMLElement>("form.lgr-form input:not([type=checkbox]), form.lgr-form select, form.lgr-form textarea")?.focus();
+      return;
+    }
+    if (act === "cancel") {
+      editing = null;
+      paint();
+      return;
+    }
     if (!last) return;
+    if (act === "delete-bond") {
+      const form = btn.closest<HTMLFormElement>("form");
+      return submitLines([`-B ${form?.dataset.a}↔${form?.dataset.b}`]);
+    }
+    if (act === "delete-note") return submitLines([`-${btn.dataset.id}`]);
+    if (act === "undo") {
+      if (chatId && btn.dataset.id) send({ type: "ledger:undo", chatId, id: btn.dataset.id });
+      return;
+    }
     if (act === "prev") viewTurn = Math.max(1, last.turn - 1);
     else if (act === "next") viewTurn = last.turn + 1 >= last.totalTurns ? undefined : last.turn + 1;
     else if (act === "latest") viewTurn = undefined;
@@ -194,6 +224,50 @@ export function setup(ctx: SpindleFrontendContext) {
       return;
     }
     request();
+  };
+
+  function submitLines(lines: string[]): void {
+    if (!chatId) return;
+    send({ type: "ledger:edit", chatId, lines });
+    editing = null;
+    paint();
+  }
+
+  const HANDLE_OK = /^[^\s()\[\]↔⟷<>,]+$/;
+  const codes = (v: FormDataEntryValue | null) =>
+    String(v ?? "").toLowerCase().split(/[,\s]+/).filter(Boolean).join(",");
+
+  const onSubmit = (e: Event) => {
+    const form = e.target as HTMLFormElement;
+    if (!form.matches("form.lgr-form")) return;
+    e.preventDefault();
+    const fd = new FormData(form);
+    const fail = (m: string) => {
+      const err = form.querySelector<HTMLElement>(".lgr-form__err");
+      if (err) {
+        err.textContent = m;
+        err.hidden = false;
+      }
+    };
+    if (form.dataset.form === "note") {
+      const text = String(fd.get("text") ?? "").replace(/\s+/g, " ").trim();
+      if (!text) return fail("Write the note text first.");
+      return submitLines([form.dataset.id ? `~${form.dataset.id} ${text}` : `+${fd.get("kind") ?? "T"} ${text}`]);
+    }
+    const a = (form.dataset.a ?? String(fd.get("a") ?? "")).trim();
+    const b = (form.dataset.b ?? String(fd.get("b") ?? "")).trim();
+    if (!HANDLE_OK.test(a) || !HANDLE_OK.test(b)) return fail("Names need to be single handles like NarUzu (no spaces or brackets).");
+    if (a.toLowerCase() === b.toLowerCase()) return fail("A bond needs two different characters.");
+    const n = (k: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.trunc(Number(fd.get(k)) || 0)));
+    const repair = form.dataset.repair === "1" && !fd.get("needsRepair") ? " repair" : "";
+    submitLines([`B ${a}(${codes(fd.get("tropesA"))})↔${b}(${codes(fd.get("tropesB"))}) =${n("bond", -10, 20)}/${n("sparks", 0, 40)}/${n("grudge", 0, 5)} [${codes(fd.get("families"))}] ${fd.get("rom") ? "rom" : "-rom"}${repair}`]);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && editing) {
+      editing = null;
+      paint();
+    }
   };
 
   const onInput = (e: Event) => {
@@ -214,6 +288,8 @@ export function setup(ctx: SpindleFrontendContext) {
   shell.addEventListener("click", onClick);
   shell.addEventListener("change", onChange);
   shell.addEventListener("input", onInput);
+  shell.addEventListener("submit", onSubmit);
+  shell.addEventListener("keydown", onKey as EventListener);
 
   const offs: Array<() => void> = [
     offBackend,
@@ -222,7 +298,10 @@ export function setup(ctx: SpindleFrontendContext) {
   for (const event of ["CHAT_SWITCHED", "GENERATION_ENDED", "MESSAGE_SWIPED", "MESSAGE_DELETED", "MESSAGE_EDITED"]) {
     try {
       offs.push(ctx.events.on(event, () => {
-        if (event === "CHAT_SWITCHED") viewTurn = undefined;
+        if (event === "CHAT_SWITCHED") {
+          viewTurn = undefined;
+          editing = null;
+        }
         request();
       }));
     } catch {
@@ -240,6 +319,8 @@ export function setup(ctx: SpindleFrontendContext) {
     shell.removeEventListener("click", onClick);
     shell.removeEventListener("change", onChange);
     shell.removeEventListener("input", onInput);
+    shell.removeEventListener("submit", onSubmit);
+    shell.removeEventListener("keydown", onKey as EventListener);
     widget.destroy();
   };
 }

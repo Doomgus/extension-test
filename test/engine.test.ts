@@ -204,3 +204,26 @@ describe("bond rules", () => {
     expect(state.warnings.some((w) => w.includes("sparkly"))).toBe(true);
   });
 });
+
+describe("manual edits", () => {
+  const chat = [
+    { id: "a1", index: 0, text: delta("+T one", "B Elen↔JohDav s+2") },
+    { id: "u1", index: 1, text: "next" },
+    { id: "a2", index: 2, text: delta("+T two") },
+  ];
+  const edit = (after: string, afterIndex: number, ...lines: string[]) => ({ id: after + lines[0], after, afterIndex, lines, at: afterIndex });
+
+  test("apply after their anchor without adding a turn", () => {
+    const { state } = fold(chat, 15, undefined, [edit("u1", 1, "B Elen(tsun)↔JohDav =9/1/0 [crew] rom", "~T1 edited", "+R by hand")]);
+    expect(state.turn).toBe(2);
+    expect(state.bonds[0]).toMatchObject({ bond: 9, sparks: 1, rom: true, families: ["crew"], tropesA: ["tsun"] });
+    expect(state.notes.map((n) => `${n.id} ${n.text}`)).toEqual(["T1 edited", "R1 by hand", "T2 two"]);
+  });
+
+  test("survive a reroll of the anchor and clear tags with empty lists", () => {
+    const e = [edit("a2", 2, "B Elen(tsun)↔JohDav =3/0/0 [crew]"), edit("a2", 2, "B Elen()↔JohDav =3/0/0 [] -rom")];
+    e[1]!.at = 5;
+    const { state } = fold(chat.slice(0, 2), 15, undefined, e);
+    expect(state.bonds[0]).toMatchObject({ bond: 3, tropesA: [], families: [], rom: false });
+  });
+});

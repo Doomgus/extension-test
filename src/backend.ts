@@ -1,7 +1,8 @@
 import type { SpindleAPI, ChatGetMessageDTO } from "lumiverse-spindle-types";
 import { fold, renderCurrentInfo, type SourceMessage } from "./shared/engine";
+import { parseDeltaLine } from "./shared/parse";
 import { injectCurrentInfo, stripHistory } from "./shared/prompt";
-import { DEFAULT_SETTINGS, type LedgerSettings } from "./shared/types";
+import { DEFAULT_SETTINGS, type LedgerSettings, type ManualEdit } from "./shared/types";
 import type { BackendToFrontend, FrontendToBackend } from "./shared/protocol";
 
 declare const spindle: SpindleAPI;
@@ -35,6 +36,31 @@ async function saveSettings(patch: Partial<LedgerSettings>, userId?: string): Pr
   return next;
 }
 
+const MAX_EDITS = 500;
+const editsPath = (chatId: string) => `edits/${chatId.replace(/[^A-Za-z0-9_-]/g, "_")}.json`;
+
+async function loadEdits(chatId: string, userId?: string): Promise<ManualEdit[]> {
+  try {
+    const raw = await spindle.userStorage.getJson<ManualEdit[]>(editsPath(chatId), { fallback: [], userId });
+    return Array.isArray(raw) ? raw.filter((e) => e && typeof e.id === "string" && Array.isArray(e.lines)) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveEdits(chatId: string, edits: ManualEdit[], userId?: string): Promise<void> {
+  await spindle.userStorage.setJson(editsPath(chatId), edits.slice(-MAX_EDITS), { userId });
+}
+
+/** Single-line, trimmed delta lines that the parser understands. */
+function cleanLines(lines: unknown): string[] {
+  if (!Array.isArray(lines)) throw new Error("No changes to apply.");
+  const out = lines.map((l) => String(l).replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (!out.length) throw new Error("No changes to apply.");
+  for (const l of out) if (!parseDeltaLine(l).length) throw new Error(`Couldn't read "${l}".`);
+  return out;
+}
+
 /**
  * Active-swipe text of every message in chat order. When `excludeMessageId`
  * is set (regenerate / swipe), that message and everything after it are left
@@ -48,7 +74,7 @@ async function sourceMessages(chatId: string, excludeMessageId?: string): Promis
   const sorted = [...all].sort((x, y) => x.index_in_chat - y.index_in_chat);
   const cut = excludeMessageId ? sorted.findIndex((m) => m.id === excludeMessageId) : -1;
   const kept = cut >= 0 ? sorted.slice(0, cut) : sorted;
-  return kept.map((m) => ({ id: m.id, text: typeof m.content === "string" ? m.content : "" }));
+  return kept.map((m) => ({ id: m.id, index: m.index_in_chat, text: typeof m.content === "string" ? m.content : "" }));
 }
 
 spindle.registerInterceptor(
@@ -59,8 +85,8 @@ spindle.registerInterceptor(
     let out = stripHistory(messages, settings);
     if (!settings.injectCurrentInfo) return out;
 
-    const source = await sourceMessages(ctx.chatId, ctx.excludeMessageId);
-    const { state } = fold(source, settings.maxNotes);
+    const [source, edits] = await Promise.all([sourceMessages(ctx.chatId, ctx.excludeMessageId), loadEdits(ctx.chatId, ctx.userId)]);
+    const { state } = fold(source, settings.maxNotes, undefined, edits);
     const info = renderCurrentInfo(state, settings.includeSyntax);
     const injected = injectCurrentInfo(out, info, settings.injectDepth);
     return {
@@ -75,26 +101,48 @@ function reply(payload: BackendToFrontend, userId?: string): void {
   spindle.sendToFrontend(payload, userId);
 }
 
+async function sendState(chatId: string, requestedTurn: number | undefined, userId?: string): Promise<void> {
+  const [settings, source, edits] = await Promise.all([loadSettings(userId), sourceMessages(chatId), loadEdits(chatId, userId)]);
+  const full = fold(source, settings.maxNotes, undefined, edits);
+  const total = full.state.turn;
+  const turn = requestedTurn === undefined || requestedTurn >= total ? total : Math.max(0, requestedTurn);
+  const view = turn === total ? full : fold(source, settings.maxNotes, turn, edits);
+  reply({
+    type: "ledger:state",
+    chatId,
+    turn,
+    totalTurns: total,
+    state: view.state,
+    messageId: turn > 0 ? full.turnMessages[turn - 1] ?? null : null,
+    currentInfo: renderCurrentInfo(view.state, false),
+    settings,
+    edits,
+  }, userId);
+}
+
+async function newId(): Promise<string> {
+  if (!spindle.uuid || !(spindle.host?.capabilities?.["uuid-v1"] ?? 0)) {
+    throw new Error("This Lumiverse version can't create ids for edits. Update Lumiverse to edit the ledger.");
+  }
+  return spindle.uuid.v7();
+}
+
 spindle.onFrontendMessage(async (raw, userId) => {
   const msg = raw as FrontendToBackend;
   try {
     if (msg?.type === "ledger:get") {
-      const settings = await loadSettings(userId);
-      const source = await sourceMessages(msg.chatId);
-      const full = fold(source, settings.maxNotes);
-      const total = full.state.turn;
-      const turn = msg.turn === undefined || msg.turn >= total ? total : Math.max(0, msg.turn);
-      const view = turn === total ? full : fold(source, settings.maxNotes, turn);
-      reply({
-        type: "ledger:state",
-        chatId: msg.chatId,
-        turn,
-        totalTurns: total,
-        state: view.state,
-        messageId: turn > 0 ? full.turnMessages[turn - 1] ?? null : null,
-        currentInfo: renderCurrentInfo(view.state, false),
-        settings,
-      }, userId);
+      await sendState(msg.chatId, msg.turn, userId);
+    } else if (msg?.type === "ledger:edit") {
+      const lines = cleanLines(msg.lines);
+      const [source, edits] = await Promise.all([sourceMessages(msg.chatId), loadEdits(msg.chatId, userId)]);
+      const last = source.at(-1);
+      edits.push({ id: await newId(), after: last?.id ?? null, afterIndex: last?.index ?? -1, lines, at: Date.now() });
+      await saveEdits(msg.chatId, edits, userId);
+      await sendState(msg.chatId, undefined, userId);
+    } else if (msg?.type === "ledger:undo") {
+      const edits = await loadEdits(msg.chatId, userId);
+      await saveEdits(msg.chatId, edits.filter((e) => e.id !== msg.id), userId);
+      await sendState(msg.chatId, undefined, userId);
     } else if (msg?.type === "ledger:settings") {
       const settings = await saveSettings(msg.patch ?? {}, userId);
       reply({ type: "ledger:settings", settings }, userId);

@@ -134,6 +134,10 @@ function applyBondChange(b, c, warn) {
   if (c.rom !== undefined)
     b.rom = c.rom;
   if (c.absolute) {
+    if (c.repair) {
+      b.needsRepair = false;
+      b.obsessive = false;
+    }
     [b.bond, b.sparks, b.grudge] = c.absolute;
     b.sparks = Math.max(0, b.sparks);
     b.grudge = Math.max(0, b.grudge);
@@ -317,11 +321,13 @@ function parsePair(line) {
   const change = { a: m[1], b: m[3], tropesA: codes(m[2]), tropesB: codes(m[4]) };
   let rest = m[5] ?? "";
   const fams = [];
+  let sawFamilies = false;
   rest = rest.replace(/\[([^\]]*)\]/g, (_, inner) => {
+    sawFamilies = true;
     fams.push(...inner.split(/[,\s]+/).map((f) => f.trim().toLowerCase()).filter(Boolean));
     return " ";
   });
-  if (fams.length)
+  if (sawFamilies)
     change.families = fams;
   rest = rest.replace(/\([^)]*\)/g, " ").replace(/(?:\/\/|\u2014|\u2013).*$/, " ");
   for (const raw of rest.split(/\s+/).filter(Boolean)) {
@@ -462,9 +468,11 @@ function prune(s, maxNotes) {
     s.warnings.push(`#${s.turn}: notebook over ${maxNotes} notes, pruned ${victim.id}`);
   }
 }
-function applyTurn(s, ops, maxNotes) {
-  s.turn += 1;
-  const warn = (m) => s.warnings.push(`#${s.turn}: ${m}`);
+function applyTurn(s, ops, maxNotes, countTurn = true) {
+  if (countTurn)
+    s.turn += 1;
+  const tag = countTurn ? `#${s.turn}` : `#${s.turn} edit`;
+  const warn = (m) => s.warnings.push(`${tag}: ${m}`);
   const bondOps = new Map;
   for (const op of ops) {
     switch (op.op) {
@@ -548,17 +556,42 @@ function applyTurn(s, ops, maxNotes) {
   }
   prune(s, maxNotes);
 }
-function fold(messages, maxNotes, upToTurn) {
+function editOps(e) {
+  return e.lines.flatMap(parseDeltaLine);
+}
+function anchorEdits(messages, edits) {
+  const out = new Map;
+  for (const e of [...edits].sort((x, y) => x.at - y.at)) {
+    let pos = e.after ? messages.findIndex((m) => m.id === e.after) : -1;
+    if (pos < 0) {
+      pos = -1;
+      messages.forEach((m, i) => {
+        if ((m.index ?? i) <= e.afterIndex)
+          pos = i;
+      });
+    }
+    out.set(pos, [...out.get(pos) ?? [], e]);
+  }
+  return out;
+}
+function fold(messages, maxNotes, upToTurn, edits = []) {
   const state = emptyState();
   const turnMessages = [];
-  for (const m of messages) {
+  const anchored = anchorEdits(messages, edits);
+  const applyEdits = (pos) => {
+    for (const e of anchored.get(pos) ?? [])
+      applyTurn(state, editOps(e), maxNotes, false);
+  };
+  applyEdits(-1);
+  for (let i = 0;i < messages.length; i++) {
     if (upToTurn !== undefined && state.turn >= upToTurn)
       break;
-    const ops = parseMessage(m.text);
-    if (!ops)
-      continue;
-    applyTurn(state, ops, maxNotes);
-    turnMessages.push(m.id);
+    const ops = parseMessage(messages[i].text);
+    if (ops) {
+      applyTurn(state, ops, maxNotes);
+      turnMessages.push(messages[i].id);
+    }
+    applyEdits(i);
   }
   return { state, turnMessages };
 }
@@ -692,13 +725,37 @@ async function saveSettings(patch, userId) {
   await spindle.userStorage.setJson(SETTINGS_PATH, next, { userId });
   return next;
 }
+var MAX_EDITS = 500;
+var editsPath = (chatId) => `edits/${chatId.replace(/[^A-Za-z0-9_-]/g, "_")}.json`;
+async function loadEdits(chatId, userId) {
+  try {
+    const raw = await spindle.userStorage.getJson(editsPath(chatId), { fallback: [], userId });
+    return Array.isArray(raw) ? raw.filter((e) => e && typeof e.id === "string" && Array.isArray(e.lines)) : [];
+  } catch {
+    return [];
+  }
+}
+async function saveEdits(chatId, edits, userId) {
+  await spindle.userStorage.setJson(editsPath(chatId), edits.slice(-MAX_EDITS), { userId });
+}
+function cleanLines(lines) {
+  if (!Array.isArray(lines))
+    throw new Error("No changes to apply.");
+  const out = lines.map((l) => String(l).replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (!out.length)
+    throw new Error("No changes to apply.");
+  for (const l of out)
+    if (!parseDeltaLine(l).length)
+      throw new Error(`Couldn't read "${l}".`);
+  return out;
+}
 async function sourceMessages(chatId, excludeMessageId) {
   const lean = (spindle.host?.capabilities?.["chat-lean-messages-v1"] ?? 0) >= 1;
   const all = lean ? await spindle.chat.getMessages(chatId, { light: true, includeExtra: false }) : await spindle.chat.getMessages(chatId);
   const sorted = [...all].sort((x, y) => x.index_in_chat - y.index_in_chat);
   const cut = excludeMessageId ? sorted.findIndex((m) => m.id === excludeMessageId) : -1;
   const kept = cut >= 0 ? sorted.slice(0, cut) : sorted;
-  return kept.map((m) => ({ id: m.id, text: typeof m.content === "string" ? m.content : "" }));
+  return kept.map((m) => ({ id: m.id, index: m.index_in_chat, text: typeof m.content === "string" ? m.content : "" }));
 }
 spindle.registerInterceptor(async (messages, ctx) => {
   const settings = await loadSettings(ctx.userId);
@@ -707,8 +764,8 @@ spindle.registerInterceptor(async (messages, ctx) => {
   let out = stripHistory(messages, settings);
   if (!settings.injectCurrentInfo)
     return out;
-  const source = await sourceMessages(ctx.chatId, ctx.excludeMessageId);
-  const { state } = fold(source, settings.maxNotes);
+  const [source, edits] = await Promise.all([sourceMessages(ctx.chatId, ctx.excludeMessageId), loadEdits(ctx.chatId, ctx.userId)]);
+  const { state } = fold(source, settings.maxNotes, undefined, edits);
   const info = renderCurrentInfo(state, settings.includeSyntax);
   const injected = injectCurrentInfo(out, info, settings.injectDepth);
   return {
@@ -719,26 +776,46 @@ spindle.registerInterceptor(async (messages, ctx) => {
 function reply(payload, userId) {
   spindle.sendToFrontend(payload, userId);
 }
+async function sendState(chatId, requestedTurn, userId) {
+  const [settings, source, edits] = await Promise.all([loadSettings(userId), sourceMessages(chatId), loadEdits(chatId, userId)]);
+  const full = fold(source, settings.maxNotes, undefined, edits);
+  const total = full.state.turn;
+  const turn = requestedTurn === undefined || requestedTurn >= total ? total : Math.max(0, requestedTurn);
+  const view = turn === total ? full : fold(source, settings.maxNotes, turn, edits);
+  reply({
+    type: "ledger:state",
+    chatId,
+    turn,
+    totalTurns: total,
+    state: view.state,
+    messageId: turn > 0 ? full.turnMessages[turn - 1] ?? null : null,
+    currentInfo: renderCurrentInfo(view.state, false),
+    settings,
+    edits
+  }, userId);
+}
+async function newId() {
+  if (!spindle.uuid || !(spindle.host?.capabilities?.["uuid-v1"] ?? 0)) {
+    throw new Error("This Lumiverse version can't create ids for edits. Update Lumiverse to edit the ledger.");
+  }
+  return spindle.uuid.v7();
+}
 spindle.onFrontendMessage(async (raw, userId) => {
   const msg = raw;
   try {
     if (msg?.type === "ledger:get") {
-      const settings = await loadSettings(userId);
-      const source = await sourceMessages(msg.chatId);
-      const full = fold(source, settings.maxNotes);
-      const total = full.state.turn;
-      const turn = msg.turn === undefined || msg.turn >= total ? total : Math.max(0, msg.turn);
-      const view = turn === total ? full : fold(source, settings.maxNotes, turn);
-      reply({
-        type: "ledger:state",
-        chatId: msg.chatId,
-        turn,
-        totalTurns: total,
-        state: view.state,
-        messageId: turn > 0 ? full.turnMessages[turn - 1] ?? null : null,
-        currentInfo: renderCurrentInfo(view.state, false),
-        settings
-      }, userId);
+      await sendState(msg.chatId, msg.turn, userId);
+    } else if (msg?.type === "ledger:edit") {
+      const lines = cleanLines(msg.lines);
+      const [source, edits] = await Promise.all([sourceMessages(msg.chatId), loadEdits(msg.chatId, userId)]);
+      const last = source.at(-1);
+      edits.push({ id: await newId(), after: last?.id ?? null, afterIndex: last?.index ?? -1, lines, at: Date.now() });
+      await saveEdits(msg.chatId, edits, userId);
+      await sendState(msg.chatId, undefined, userId);
+    } else if (msg?.type === "ledger:undo") {
+      const edits = await loadEdits(msg.chatId, userId);
+      await saveEdits(msg.chatId, edits.filter((e) => e.id !== msg.id), userId);
+      await sendState(msg.chatId, undefined, userId);
     } else if (msg?.type === "ledger:settings") {
       const settings = await saveSettings(msg.patch ?? {}, userId);
       reply({ type: "ledger:settings", settings }, userId);

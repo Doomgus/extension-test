@@ -113,6 +113,10 @@ export function applyBondChange(b: Bond, c: BondChange, warn: (m: string) => voi
   if (c.rom !== undefined) b.rom = c.rom;
 
   if (c.absolute) {
+    if (c.repair) {
+      b.needsRepair = false;
+      b.obsessive = false;
+    }
     [b.bond, b.sparks, b.grudge] = c.absolute;
     b.sparks = Math.max(0, b.sparks);
     b.grudge = Math.max(0, b.grudge);
