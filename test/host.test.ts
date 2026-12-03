@@ -183,6 +183,7 @@ describe("frontend lifecycle", () => {
 
     // starts expanded, on screen, near the top right
     expect(created.width).toBe(380);
+    expect(root.style.height).toBe("100%");
     expect(created.initialPosition.x).toBeGreaterThan(800);
     expect(root.querySelector(".lgr-w__title")!.textContent).toBe("📓 #1 · 🧵 1 · 💚 1");
 

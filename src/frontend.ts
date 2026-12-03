@@ -75,6 +75,9 @@ export function setup(ctx: SpindleFrontendContext) {
   });
 
   const root = widget.root;
+  // The host gives the widget content a fixed height but leaves our root at
+  // auto height; fill it so the body (not the host) scrolls.
+  root.style.height = "100%";
   const style = document.createElement("style");
   style.textContent = STYLES;
   const shell = document.createElement("div");

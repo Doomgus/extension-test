@@ -510,6 +510,7 @@ function setup(ctx) {
     tooltip: "Ledger · Notebook & Bonds"
   });
   const root = widget.root;
+  root.style.height = "100%";
   const style = document.createElement("style");
   style.textContent = STYLES;
   const shell = document.createElement("div");
