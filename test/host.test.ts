@@ -185,12 +185,12 @@ describe("frontend lifecycle", () => {
     expect(created.width).toBe(380);
     expect(root.style.height).toBe("100%");
     expect(created.initialPosition.x).toBeGreaterThan(800);
-    expect(root.querySelector(".lgr-w__title")!.textContent).toBe("📓 #1 · 🧵 1 · 💚 1");
+    expect(root.querySelector(".lgr-w__title")!.textContent).toBe("LEDGER #1 · 1 BONDS · 1 THREADS");
 
     // collapse to the pill and back; state is remembered
     (root.querySelector('[data-act="collapse"]') as any).click();
     expect(size).toEqual({ w: 210, h: 40 });
-    expect(root.querySelector(".lgr-pill")!.textContent).toBe("📓 #1 · 🧵 1 · 💚 1");
+    expect(root.querySelector(".lgr-pill")!.textContent).toBe("LEDGER #1 · 1 BONDS · 1 THREADS");
     expect(JSON.parse(win.localStorage.getItem("ledger.ui.v1")!).collapsed).toBe(true);
     (root.querySelector('[data-act="expand"]') as any).click();
     expect(size.w).toBe(380);

@@ -5,7 +5,7 @@ Delta-based tracker for the **GM's Notebook** and **Bonds** prompts. The model w
 - rebuilds the true state from the chat,
 - hides old tracker blocks from the prompt,
 - injects one compiled **Current Info** block,
-- shows the state in a floating window styled as a dark, gold-ruled GM's ledger, which you can drag and collapse to a small pill. Tabs: **Bonds** (entries sorted by BOND with a seal score, tier colour (gold for platonic, rose only for romance), an engraved -10..+20 scale, Sparks stars, Grudge marks, tags and a name filter), **Notes** (threads, reminders, checks), **Scene** (scene values, inventory, cast palette with colours) and **⚙** (settings and audit).
+- shows the state in a floating window you can drag and collapse to a small pill, styled to sit beside a `// NPC THOUGHTS`-style HUD (near-black panel, lavender accent, monospace, lit-cell meters). Tabs: **Bonds** (cards sorted by BOND: name chips in each character's palette colour, BOND/Spark/Grudge meters, tier, tags and a filter; lavender for high platonic tiers, pink only for `rom` pairs), **Notes** (threads, reminders, checks), **Scene** (scene values, inventory, cast) and **⚙** (settings and audit).
 
 ## How it works
 

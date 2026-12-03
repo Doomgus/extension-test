@@ -110,49 +110,51 @@ function paletteColors(palette) {
   }
   return out;
 }
-var pos = (v) => (v + 10) / 30 * 100;
-var ZERO = pos(0);
-var TIER_STARTS = [-8, -5, -3, -1, 2, 5, 9, 12, 15, 18, 20];
-function meter(b) {
-  const p = pos(b.bond);
-  const left = Math.min(p, ZERO);
-  const ticks = TIER_STARTS.map((v) => `<i style="left:${pos(v - 0.5).toFixed(1)}%"></i>`).join("");
-  return `<div class="lgr-meter" role="meter" aria-label="BOND ${b.bond} on a scale of -10 to +20" aria-valuemin="-10" aria-valuemax="20" aria-valuenow="${b.bond}">
-      <span class="lgr-meter__ticks" aria-hidden="true">${ticks}</span>
-      <span class="lgr-meter__fill" style="left:${left.toFixed(1)}%;width:${Math.abs(p - ZERO).toFixed(1)}%"></span>
-      <span class="lgr-meter__zero"></span>
-      <span class="lgr-meter__mark" style="left:${p.toFixed(1)}%"></span>
-    </div>`;
+function cells(count, on) {
+  return Array.from({ length: count }, (_, i) => `<i class="${on(i)}"></i>`).join("");
+}
+function bondCells(bond) {
+  return cells(31, (i) => {
+    const v = i - 10;
+    if (v === bond)
+      return "cur";
+    if (v === 0)
+      return "zero";
+    return bond > 0 && v > 0 && v < bond || bond < 0 && v < 0 && v > bond ? "on" : "";
+  });
+}
+function row(cls, key, value, title = "") {
+  return `<div class="lgr-row lgr-row--${cls}"${title ? ` title="${esc(title)}"` : ""}><span class="lgr-k">${key}</span><span class="lgr-v">${value}</span></div>`;
 }
 function bondCard(b, colors) {
-  const name = (h, tropes) => {
+  const chip = (h, tropes) => {
     const c = colors.get(h);
-    return `<span class="lgr-name"${c ? ` style="--nm:${c}"` : ""}>${esc(h)}</span>${tropes.length ? `<span class="lgr-trope">${esc(tropes.join(" · "))}</span>` : ""}`;
+    return `<span class="lgr-chip"${c ? ` style="--nm:${c}"` : ""}>${esc(h)}</span>${tropes.length ? `<span class="lgr-trope">${esc(tropes.join("·"))}</span>` : ""}`;
   };
   const t = threshold(b);
-  const stars = Array.from({ length: Math.max(t, b.sparks) }, (_, i) => `<i class="${i < b.sparks ? "on" : ""}">✦</i>`).join("");
-  const marks = Array.from({ length: 5 }, (_, i) => `<i class="${i < b.grudge ? "on" : ""}"></i>`).join("");
   const tier = tierLabel(b.bond, b.rom);
   const tags = [
-    b.rom ? `<span class="lgr-tag lgr-tag--rom">♥ romance</span>` : "",
+    b.rom ? `<span class="lgr-tag lgr-tag--rom">rom</span>` : "",
     ...b.families.map((f) => `<span class="lgr-tag">${esc(f)}</span>`),
     b.needsRepair ? `<span class="lgr-tag lgr-tag--warn">needs repair</span>` : "",
     b.obsessive ? `<span class="lgr-tag lgr-tag--warn">obsessive</span>` : ""
   ].join("");
   const search = `${b.a} ${b.b} ${b.tropesA.join(" ")} ${b.tropesB.join(" ")} ${b.families.join(" ")} ${tier}`.toLowerCase();
   return `
-    <li class="lgr-bond lgr-tone--${tone(b.bond, b.rom)}" data-search="${esc(search)}">
-      <div class="lgr-bond__seal" aria-label="BOND ${b.bond}"><b>${b.bond > 0 ? "+" : ""}${b.bond}</b></div>
-      <div class="lgr-bond__main">
-        <div class="lgr-bond__pair">${name(b.a, b.tropesA)}<span class="lgr-arrow" aria-hidden="true">⟷</span><span class="lgr-sr"> and </span>${name(b.b, b.tropesB)}</div>
-        <div class="lgr-bond__tier">${esc(tier.charAt(0).toUpperCase() + tier.slice(1))}${tags ? ` <span class="lgr-tags">${tags}</span>` : ""}</div>
-        ${meter(b)}
-        <div class="lgr-bond__stats">
-          <span class="lgr-stars" title="Sparks: ${b.sparks} of ${t} for the next BOND point">${stars}</span>
-          <span class="lgr-grudge" title="Grudge: ${b.grudge} of 5 (5 = BOND −1)"><span class="lgr-grudge__label">grudge</span>${marks}</span>
-        </div>
+    <li class="lgr-card lgr-bond lgr-tone--${tone(b.bond, b.rom)}" data-search="${esc(search)}">
+      <div class="lgr-head">
+        <div class="lgr-pair">${chip(b.a, b.tropesA)}<span class="lgr-link" aria-hidden="true">⟷</span><span class="lgr-sr"> and </span>${chip(b.b, b.tropesB)}${tags ? `<span class="lgr-tags">${tags}</span>` : ""}</div>
+        <div class="lgr-score"><b>${b.bond > 0 ? "+" : ""}${b.bond}</b><span>${esc(tier)}</span></div>
+      </div>
+      <div class="lgr-grid">
+        ${row("bond", "BOND", `<span class="lgr-cells lgr-cells--bond" role="meter" aria-label="BOND ${b.bond} on a scale of -10 to +20" aria-valuemin="-10" aria-valuemax="20" aria-valuenow="${b.bond}">${bondCells(b.bond)}</span>`)}
+        ${row("spark", "SPARK", `<span class="lgr-cells">${cells(Math.max(t, b.sparks), (i) => i < b.sparks ? "on" : "")}</span><span class="lgr-num">${b.sparks}/${t}</span>`, "Sparks toward the next BOND point")}
+        ${row("grudge", "GRUDGE", `<span class="lgr-cells">${cells(5, (i) => i < b.grudge ? "on" : "")}</span><span class="lgr-num">${b.grudge}/5</span>`, "Grudge (5 = BOND −1)")}
       </div>
     </li>`;
+}
+function section(title, count, body) {
+  return `<h3 class="lgr-h">${esc(title)}${count === null ? "" : ` <span class="lgr-count">${count}</span>`}</h3>${body}`;
 }
 function bondsTab(msg, ui) {
   const bonds = [...msg.state.bonds].sort((x, y) => y.bond - x.bond || y.sparks - x.sparks);
@@ -160,8 +162,8 @@ function bondsTab(msg, ui) {
     return `<p class="lgr-empty">No bonds yet. They appear once a reply writes a \uD83D\uDC9A block or a B line.</p>`;
   const colors = paletteColors(msg.state.palette);
   return `
-    <input class="lgr-filter" type="search" data-filter placeholder="Filter by name, trope or tier…" aria-label="Filter bonds" value="${esc(ui.filter)}">
-    <ul class="lgr-bonds">${bonds.map((b) => bondCard(b, colors)).join("")}</ul>
+    <input class="lgr-filter" type="search" data-filter placeholder="filter: name, trope, tier" aria-label="Filter bonds" value="${esc(ui.filter)}">
+    <ul class="lgr-list">${bonds.map((b) => bondCard(b, colors)).join("")}</ul>
     <p class="lgr-empty lgr-nomatch" hidden>No bonds match.</p>`;
 }
 function notesTab(msg) {
@@ -172,8 +174,7 @@ function notesTab(msg) {
     const list = s.notes.filter((n) => n.kind === k);
     if (!list.length)
       return "";
-    return `<h3 class="lgr-h">${KIND[k].label} <span class="lgr-count">${list.length}</span></h3>
-        <ul class="lgr-notes">${list.map((n) => `<li class="lgr-note lgr-note--${KIND[k].cls}"><span class="lgr-id">${esc(n.id)}</span><span>${esc(n.text)}</span></li>`).join("")}</ul>`;
+    return section(KIND[k].label, list.length, `<div class="lgr-card lgr-grid">${list.map((n) => row(`note lgr-row--${KIND[k].cls}`, esc(n.id), esc(n.text))).join("")}</div>`);
   }).join("");
 }
 function sceneTab(msg) {
@@ -182,36 +183,33 @@ function sceneTab(msg) {
   const palette = Object.entries(s.palette);
   const parts = [];
   if (scene.length)
-    parts.push(`<h3 class="lgr-h">Scene</h3><dl class="lgr-kv">${scene.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`);
+    parts.push(section("Scene", null, `<div class="lgr-card lgr-grid">${scene.map(([k, v]) => row("scene", esc(k.toUpperCase()), esc(v))).join("")}</div>`));
   if (s.inventory.length)
-    parts.push(`<h3 class="lgr-h">Inventory <span class="lgr-count">${s.inventory.length}</span></h3><div class="lgr-tags">${s.inventory.map((i) => `<span class="lgr-tag">${esc(i)}</span>`).join("")}</div>`);
+    parts.push(section("Inventory", s.inventory.length, `<div class="lgr-tags">${s.inventory.map((i) => `<span class="lgr-tag lgr-tag--item">${esc(i)}</span>`).join("")}</div>`));
   if (palette.length)
-    parts.push(`<h3 class="lgr-h">Cast palette</h3><ul class="lgr-palette">${palette.map(([h, v]) => {
+    parts.push(section("Cast", palette.length, `<ul class="lgr-cast">${palette.map(([h, v]) => {
       const hex = HEX.exec(v)?.[0];
       const rest = hex ? v.replace(hex, "").trim() : v;
-      return `<li>${hex ? `<span class="lgr-swatch" style="background:${hex}"></span>` : ""}<b${hex ? ` style="color:${hex}"` : ""}>${esc(h)}</b> <span class="lgr-dim">${esc(rest)}</span></li>`;
-    }).join("")}</ul>`);
-  return parts.length ? `<div class="lgr-scene">${parts.join("")}</div>` : `<p class="lgr-empty">No scene, inventory or palette recorded yet.</p>`;
+      return `<li><span class="lgr-chip"${hex ? ` style="--nm:${hex}"` : ""}>${esc(h)}</span><span class="lgr-dim">${esc(rest)}</span></li>`;
+    }).join("")}</ul>`));
+  return parts.join("") || `<p class="lgr-empty">No scene, inventory or cast recorded yet.</p>`;
 }
 function settingsForm(s) {
   const check = (key, label) => `<label class="lgr-field"><span>${label}</span><input type="checkbox" data-setting="${key}" ${s[key] ? "checked" : ""}></label>`;
   const num = (key, label, min, max) => `<label class="lgr-field"><span>${label}</span><input type="number" data-setting="${key}" min="${min}" max="${max}" value="${s[key]}"></label>`;
-  return `
-    <h3 class="lgr-h">Settings</h3>
+  return section("Settings", null, `<div class="lgr-card">
     ${check("hideInChat", "Hide tracker blocks in chat")}
     ${check("stripHistory", "Hide old tracker blocks from the AI")}
     ${num("keepRecentBlocks", "Keep blocks in the last N replies", 0, 20)}
     ${check("injectCurrentInfo", "Inject Current Info each turn")}
     ${num("injectDepth", "Inject depth (turns from end)", 0, 50)}
     ${check("includeSyntax", "Include delta syntax cheat sheet")}
-    ${num("maxNotes", "Max notebook notes", 3, 60)}`;
+    ${num("maxNotes", "Max notebook notes", 3, 60)}</div>`);
 }
 function moreTab(msg) {
   const w = msg.state.warnings;
-  return `
-    ${settingsForm(msg.settings)}
-    <h3 class="lgr-h">Audit <span class="lgr-count">${w.length}</span></h3>
-    ${w.length ? `<ul class="lgr-notes">${w.slice(-30).reverse().map((x) => `<li class="lgr-note lgr-note--d"><span>${esc(x)}</span></li>`).join("")}</ul>` : `<p class="lgr-empty">Nothing odd so far.</p>`}`;
+  return `${settingsForm(msg.settings)}
+    ${section("Audit", w.length, w.length ? `<div class="lgr-card lgr-grid">${w.slice(-30).reverse().map((x) => row("audit", "!", esc(x))).join("")}</div>` : `<p class="lgr-empty">Nothing odd so far.</p>`)}`;
 }
 function renderEmpty(message) {
   return `<div class="lgr"><p class="lgr-empty">${esc(message)}</p></div>`;
@@ -219,27 +217,28 @@ function renderEmpty(message) {
 function renderState(msg, ui) {
   const s = msg.state;
   const atLatest = msg.turn === msg.totalTurns;
-  const threads = s.notes.length;
   const label = {
     bonds: `Bonds <span class="lgr-count">${s.bonds.length}</span>`,
-    notes: `Notebook <span class="lgr-count">${threads}</span>`,
+    notes: `Notes <span class="lgr-count">${s.notes.length}</span>`,
     scene: `Scene`,
     more: `⚙︎`
   };
   const body = ui.tab === "bonds" ? bondsTab(msg, ui) : ui.tab === "notes" ? notesTab(msg) : ui.tab === "scene" ? sceneTab(msg) : moreTab(msg);
   return `
     <div class="lgr">
-      <div class="lgr-tabs" role="tablist" aria-label="Ledger sections">
-        ${TABS.map((t) => `<button type="button" role="tab" class="lgr-tab" data-act="tab" data-tab="${t}" aria-selected="${t === ui.tab}"${t === "more" ? ` aria-label="Settings and audit"` : ""}>${label[t]}</button>`).join("")}
+      <div class="lgr-top">
+        <div class="lgr-tabs" role="tablist" aria-label="Ledger sections">
+          ${TABS.map((t) => `<button type="button" role="tab" class="lgr-tab" data-act="tab" data-tab="${t}" aria-selected="${t === ui.tab}"${t === "more" ? ` aria-label="Settings and audit"` : ""}>${label[t]}</button>`).join("")}
+        </div>
+        <nav class="lgr-stepper" aria-label="Ledger turn">
+          <button type="button" data-act="prev" ${msg.turn <= 1 ? "disabled" : ""} aria-label="Previous turn">‹</button>
+          <span class="lgr-turn">TURN <b>${msg.turn}</b><span class="lgr-dim">/${msg.totalTurns}</span></span>
+          <button type="button" data-act="next" ${atLatest ? "disabled" : ""} aria-label="Next turn">›</button>
+          <span class="lgr-spacer"></span>
+          ${atLatest ? "" : `<button type="button" data-act="latest">LATEST</button>`}
+          <button type="button" data-act="copy" title="Copy the Current Info block the AI receives">COPY INFO</button>
+        </nav>
       </div>
-      <nav class="lgr-stepper" aria-label="Ledger turn">
-        <button type="button" data-act="prev" ${msg.turn <= 1 ? "disabled" : ""} aria-label="Previous turn">‹</button>
-        <span class="lgr-turn"><span class="lgr-dim">Folio</span> ${msg.turn}<span class="lgr-dim"> of ${msg.totalTurns}</span></span>
-        <button type="button" data-act="next" ${atLatest ? "disabled" : ""} aria-label="Next turn">›</button>
-        <span class="lgr-spacer"></span>
-        ${atLatest ? "" : `<button type="button" data-act="latest">Latest</button>`}
-        <button type="button" data-act="copy" title="Copy the Current Info block the AI receives">Copy info</button>
-      </nav>
       ${atLatest ? "" : `<p class="lgr-past">Viewing an earlier turn. The AI always gets the latest.</p>`}
       <div class="lgr-panel" role="tabpanel">${body}</div>
     </div>`;
@@ -257,107 +256,113 @@ function applyFilter(root, filter) {
   if (none)
     none.hidden = shown > 0;
 }
-var SERIF = `"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif`;
+var MONO = `ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace`;
 var STYLES = `
 .lgr-w{
-  --paper:#17130f;--paper-2:#201a14;--ink:#ece3d0;--ink-2:#b5a98f;--ink-3:#8a7f6a;
-  --gold:#d6a84e;--gold-2:#a4802f;--rule:rgba(214,168,78,.16);--rule-2:rgba(214,168,78,.32);
-  --t-hate:#d0493f;--t-cold:#cf7b47;--t-neutral:#a39a88;--t-cordial:#c9b77a;--t-warm:#93b866;--t-close:#5fb7a2;--t-deep:#e2b04a;--t-rom:#e07393;
-  display:flex;flex-direction:column;height:100%;min-height:0;font-family:${SERIF};font-size:14px;color:var(--ink);
-  background:linear-gradient(180deg,var(--paper-2),var(--paper) 140px);
-  box-shadow:inset 0 0 0 1px var(--rule-2),inset 0 0 40px rgba(0,0,0,.45);border-radius:inherit}
-.lgr-w__bar{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 14px;cursor:move;flex:none;border-bottom:1px solid var(--rule-2);
-  background:linear-gradient(180deg,rgba(214,168,78,.10),transparent)}
-.lgr-w__title{flex:1;min-width:0;font-size:13px;letter-spacing:.04em;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lgr-w__btn{font:inherit;width:26px;height:26px;border-radius:50%;border:1px solid var(--rule-2);background:transparent;color:var(--gold);cursor:pointer;flex:none}
-.lgr-w__btn:hover{background:rgba(214,168,78,.12)}
-.lgr-w__body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--gold-2) transparent}
-.lgr-pill{font-family:${SERIF};font-size:13px;letter-spacing:.03em;width:100%;height:100%;padding:0 14px;border:0;border-radius:inherit;cursor:pointer;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;color:var(--gold);
-  background:linear-gradient(180deg,#241d16,#17130f);box-shadow:inset 0 0 0 1px rgba(214,168,78,.4)}
-.lgr-w button:focus-visible,.lgr-pill:focus-visible,.lgr input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+  --bg:linear-gradient(180deg,#0f1118,#090a0f);--accent:#c792ea;--line:rgba(255,255,255,.07);--line-2:rgba(199,146,234,.18);
+  --text:#e2e8f0;--text-2:#cbd5e1;--muted:#94a3b8;--dim:#64748b;--cell:rgba(255,255,255,.07);
+  --t-hate:#ff5c7a;--t-cold:#ff8a7a;--t-neutral:#94a3b8;--t-cordial:#ffd166;--t-warm:#7ee787;--t-close:#6fd3ff;--t-deep:#c792ea;--t-rom:#ff6bb3;
+  display:flex;flex-direction:column;height:100%;min-height:0;font-family:${MONO};font-size:12.5px;color:var(--text);
+  background:var(--bg);border:1px solid var(--line-2);border-left:3px solid var(--accent);border-radius:8px;box-sizing:border-box;
+  box-shadow:0 10px 34px rgba(0,0,0,.6),0 0 24px rgba(199,146,234,.08),inset 0 1px 0 rgba(255,255,255,.05)}
+.lgr-w *,.lgr-w *::before,.lgr-w *::after{box-sizing:border-box}
+@keyframes lgr-pulse{0%,100%{opacity:.55;transform:scale(.92)}50%{opacity:1;transform:scale(1.15);box-shadow:0 0 10px var(--accent)}}
+.lgr-w__bar{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 14px;cursor:move;flex:none;background:rgba(199,146,234,.05);border-bottom:1px solid var(--line)}
+.lgr-w__bar::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none;animation:lgr-pulse 2.4s ease-in-out infinite}
+.lgr-w__title{flex:1;min-width:0;font-size:11px;font-weight:800;letter-spacing:.14em;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lgr-w__title::before{content:"// ";color:var(--accent);font-weight:900}
+.lgr-w__btn{font:inherit;font-weight:700;width:22px;height:22px;padding:0;border-radius:5px;color:var(--accent);background:rgba(199,146,234,.16);border:1px solid rgba(199,146,234,.4);cursor:pointer;flex:none}
+.lgr-w__body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(199,146,234,.35) transparent}
+.lgr-pill{display:flex;align-items:center;gap:9px;font-family:${MONO};font-size:11px;font-weight:800;letter-spacing:.12em;width:100%;height:100%;padding:0 14px;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;color:#f8fafc;background:transparent;border:0;border-radius:inherit}
+.lgr-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:#c792ea;flex:none;animation:lgr-pulse 2.4s ease-in-out infinite}
+.lgr-w button:focus-visible,.lgr-pill:focus-visible,.lgr input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media (prefers-reduced-motion:reduce){.lgr-w__bar::before,.lgr-pill::before{animation:none}}
 
-.lgr{line-height:1.5;padding:0 14px 18px}
-.lgr-tabs{position:sticky;top:0;z-index:2;display:flex;gap:2px;padding:10px 0 0;margin:0 -14px;padding-left:12px;padding-right:12px;
-  background:var(--paper-2);border-bottom:1px solid var(--rule-2)}
-.lgr-tab{font-family:${SERIF};font-size:12px;font-variant:small-caps;letter-spacing:.08em;text-transform:lowercase;flex:1 1 auto;
-  padding:5px 8px 6px;margin-bottom:-1px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;background:transparent;color:var(--ink-3);cursor:pointer;white-space:nowrap}
-.lgr-tab:hover{color:var(--ink-2)}
-.lgr-tab[aria-selected=true]{color:var(--gold);background:var(--paper);border-color:var(--rule-2);box-shadow:inset 0 2px 0 var(--gold)}
-.lgr-tab[data-tab=more]{flex:0 0 auto;font-variant:normal}
-.lgr-count{font-variant-numeric:lining-nums;font-size:11px;color:var(--ink-3);margin-left:3px}
-
-.lgr-stepper{display:flex;gap:4px;align-items:center;padding:9px 0;border-bottom:1px dashed var(--rule-2);margin-bottom:10px;font-size:13px}
-.lgr-stepper button{font-family:${SERIF};font-size:12px;padding:1px 10px;min-height:24px;border-radius:12px;border:1px solid var(--rule-2);background:transparent;color:var(--ink-2);cursor:pointer}
-.lgr-stepper button:hover:not(:disabled){color:var(--gold);border-color:var(--gold-2)}
+.lgr{padding:0 12px 14px;line-height:1.5}
+.lgr-top{position:sticky;top:0;z-index:2;margin:0 -12px;padding:10px 12px 8px;background:#0d0f15;border-bottom:1px solid var(--line)}
+.lgr-tabs{display:flex;gap:4px}
+.lgr-tab{font-family:${MONO};font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;flex:1 1 auto;padding:6px 8px;border-radius:5px;
+  border:1px solid var(--line);background:rgba(255,255,255,.025);color:var(--muted);cursor:pointer;white-space:nowrap;transition:all .18s}
+.lgr-tab:hover{color:var(--text);border-color:rgba(199,146,234,.3)}
+.lgr-tab[aria-selected=true]{color:var(--accent);background:rgba(199,146,234,.14);border-color:rgba(199,146,234,.45)}
+.lgr-tab[data-tab=more]{flex:0 0 auto}
+.lgr-count{font-weight:700;color:var(--dim);margin-left:4px;letter-spacing:0}
+.lgr-tab[aria-selected=true] .lgr-count{color:rgba(199,146,234,.75)}
+.lgr-stepper{display:flex;gap:4px;align-items:center;margin-top:8px}
+.lgr-stepper button{font-family:${MONO};font-size:10px;font-weight:700;letter-spacing:.1em;padding:2px 8px;min-height:22px;border-radius:5px;
+  border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer}
+.lgr-stepper button:hover:not(:disabled){color:var(--accent);border-color:rgba(199,146,234,.4)}
 .lgr-stepper button:disabled{opacity:.3;cursor:default}
-.lgr-turn{padding:0 6px;font-variant-numeric:lining-nums tabular-nums;color:var(--ink)}
+.lgr-turn{font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--dim);padding:0 6px}
+.lgr-turn b{color:var(--text);font-size:12px;letter-spacing:0}
 .lgr-spacer{flex:1}
-.lgr-past{margin:-4px 0 10px;font-size:12px;font-style:italic;color:var(--t-cold)}
-.lgr-dim{color:var(--ink-3)}
-.lgr-empty{color:var(--ink-3);font-style:italic;margin:0;padding:20px 4px;text-align:center}
-.lgr-h{display:flex;align-items:center;gap:8px;font-size:12px;font-variant:small-caps;text-transform:lowercase;letter-spacing:.12em;color:var(--gold);font-weight:400;margin:16px 0 6px}
-.lgr-h::after{content:"";flex:1;height:1px;background:var(--rule-2)}
-.lgr-panel>.lgr-h:first-child{margin-top:2px}
+.lgr-past{margin:8px 0 0;font-size:11px;color:var(--t-cold)}
+.lgr-dim{color:var(--dim)}
+.lgr-empty{color:var(--dim);margin:0;padding:20px 4px;text-align:center}
+.lgr-h{display:flex;align-items:center;gap:6px;margin:14px 0 6px;font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#f8fafc}
+.lgr-h::before{content:"//";color:var(--accent);font-weight:900}
+.lgr-panel{padding-top:10px}
+.lgr-panel>.lgr-h:first-child{margin-top:0}
 
-.lgr-filter{box-sizing:border-box;width:100%;font-family:${SERIF};font-size:13px;font-style:italic;padding:5px 2px;margin-bottom:6px;border:0;border-bottom:1px solid var(--rule-2);
-  border-radius:0;background:transparent;color:var(--ink)}
-.lgr-filter::placeholder{color:var(--ink-3)}
-.lgr-bonds{list-style:none;margin:0;padding:0}
-.lgr-bond{--tone:var(--t-neutral);display:flex;gap:12px;padding:11px 0 10px;border-bottom:1px solid var(--rule)}
+.lgr-filter{width:100%;font-family:${MONO};font-size:11.5px;padding:6px 10px;margin-bottom:8px;border-radius:5px;border:1px solid var(--line);background:rgba(255,255,255,.025);color:var(--text)}
+.lgr-filter::placeholder{color:var(--dim)}
+.lgr-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.lgr-card{background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:7px;padding:8px 10px;transition:border-color .18s,background .18s}
+.lgr-card:hover{background:rgba(255,255,255,.04);border-color:rgba(199,146,234,.3)}
+.lgr-bond{--tone:var(--t-neutral);border-left:2px solid var(--tone)}
 .lgr-bond[hidden]{display:none}
 .lgr-tone--hate{--tone:var(--t-hate)}.lgr-tone--cold{--tone:var(--t-cold)}.lgr-tone--neutral{--tone:var(--t-neutral)}
 .lgr-tone--cordial{--tone:var(--t-cordial)}.lgr-tone--warm{--tone:var(--t-warm)}.lgr-tone--close{--tone:var(--t-close)}
 .lgr-tone--deep{--tone:var(--t-deep)}.lgr-tone--rom{--tone:var(--t-rom)}
-.lgr-bond__seal{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;margin-top:2px;
-  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--tone) 38%,transparent),color-mix(in srgb,var(--tone) 12%,transparent) 70%);
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--tone) 70%,transparent),0 0 0 3px var(--paper),0 0 0 4px color-mix(in srgb,var(--tone) 30%,transparent)}
-.lgr-bond__seal b{font-size:16px;font-weight:700;color:var(--tone);font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.02em}
-.lgr-bond__main{flex:1;min-width:0}
-.lgr-bond__pair{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;font-size:16px;line-height:1.3}
-.lgr-name{color:var(--ink);font-weight:600}
-.lgr-name[style]{color:color-mix(in srgb,var(--nm) 78%,#fff)}
-.lgr-trope{font-size:11px;font-style:italic;color:var(--ink-3)}
-.lgr-arrow{color:var(--gold-2);font-size:13px}
-.lgr-bond__tier{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:1px;font-size:12px;font-style:italic;color:var(--tone)}
-.lgr-meter{position:relative;height:12px;margin:5px 0 3px}
-.lgr-meter::before{content:"";position:absolute;left:0;right:0;top:5px;height:2px;background:var(--rule-2);border-radius:1px}
-.lgr-meter__ticks i{position:absolute;top:3px;width:1px;height:6px;background:var(--rule-2)}
-.lgr-meter__fill{position:absolute;top:5px;height:2px;background:var(--tone);border-radius:1px}
-.lgr-meter__zero{position:absolute;left:${ZERO.toFixed(1)}%;top:1px;width:1px;height:10px;background:var(--ink-3)}
-.lgr-meter__mark{position:absolute;top:2px;width:8px;height:8px;margin-left:-4px;transform:rotate(45deg);background:var(--tone);box-shadow:0 0 0 2px var(--paper)}
-.lgr-bond__stats{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
-.lgr-stars{display:inline-flex;gap:2px;font-size:11px;line-height:1}
-.lgr-stars i{font-style:normal;color:color-mix(in srgb,var(--ink-3) 55%,transparent)}
-.lgr-stars i.on{color:var(--gold);text-shadow:0 0 6px rgba(214,168,78,.55)}
-.lgr-grudge{display:inline-flex;align-items:center;gap:3px}
-.lgr-grudge__label{font-size:10px;font-variant:small-caps;letter-spacing:.08em;color:var(--ink-3);margin-right:3px}
-.lgr-grudge i{width:3px;height:10px;border-radius:1px;background:color-mix(in srgb,var(--ink-3) 35%,transparent);transform:skewX(-18deg)}
-.lgr-grudge i.on{background:var(--t-hate)}
-.lgr-tags{display:inline-flex;gap:4px;flex-wrap:wrap;font-style:normal;text-transform:none}
-.lgr-tag{font-size:10px;font-variant:small-caps;letter-spacing:.06em;padding:0 6px;border-radius:3px;border:1px solid var(--rule-2);color:var(--ink-2)}
-.lgr-tag--rom{border-color:var(--t-rom);color:var(--t-rom)}
-.lgr-tag--warn{border-color:var(--t-cold);color:var(--t-cold)}
-.lgr-scene .lgr-tag{font-size:12px;font-variant:normal;letter-spacing:0;padding:1px 8px}
+.lgr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.06)}
+.lgr-pair{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;min-width:0}
+.lgr-pair .lgr-tags{margin-left:4px}
+.lgr-chip{--nm:#c792ea;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;line-height:1.2;padding:3px 8px;border-radius:99px;
+  color:color-mix(in srgb,var(--nm) 55%,#fff);background:color-mix(in srgb,var(--nm) 16%,transparent);border:1px solid color-mix(in srgb,var(--nm) 45%,transparent)}
+.lgr-trope{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.lgr-link{color:var(--dim);font-size:12px}
+.lgr-score{flex:none;text-align:right;line-height:1.1}
+.lgr-score b{display:block;font-size:17px;font-weight:800;color:var(--tone);text-shadow:0 0 12px color-mix(in srgb,var(--tone) 45%,transparent)}
+.lgr-score span{font-size:9px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.lgr-grid{display:flex;flex-direction:column;gap:2px}
+.lgr-row{display:grid;grid-template-columns:5.6em 1fr;column-gap:10px;align-items:center;padding:2px 4px;border-radius:4px}
+.lgr-row:hover{background:rgba(255,255,255,.03)}
+.lgr-k{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;font-weight:800;letter-spacing:.1em;color:var(--rc,var(--muted))}
+.lgr-k::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--rc,var(--muted));flex:none}
+.lgr-v{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;color:var(--text-2);overflow-wrap:anywhere}
+.lgr-row--bond{--rc:var(--tone)}.lgr-row--spark{--rc:#ffd166}.lgr-row--grudge{--rc:#ff8a7a}.lgr-row--tags{--rc:var(--dim)}
+.lgr-cells{display:flex;gap:2px;flex:1;min-width:0;max-width:150px}
+.lgr-cells i{flex:1;height:7px;border-radius:1.5px;background:var(--cell)}
+.lgr-cells--bond{max-width:none}
+.lgr-cells--bond i{height:9px}
+.lgr-cells--bond i.on{background:color-mix(in srgb,var(--tone) 70%,transparent)}
+.lgr-cells--bond i.cur{background:var(--tone);box-shadow:0 0 8px var(--tone)}
+.lgr-cells--bond i.zero{background:rgba(255,255,255,.28)}
+.lgr-row--spark .lgr-cells i.on{background:#ffd166;box-shadow:0 0 6px rgba(255,209,102,.45)}
+.lgr-row--grudge .lgr-cells i.on{background:#ff8a7a;box-shadow:0 0 6px rgba(255,138,122,.45)}
+.lgr-num{font-size:10.5px;font-weight:700;color:var(--muted);min-width:3em}
+.lgr-tags{display:flex;gap:4px;flex-wrap:wrap}
+.lgr-tag{font-size:9.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:2px 7px;border-radius:4px;color:var(--muted);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09)}
+.lgr-tag--rom{color:var(--t-rom);border-color:color-mix(in srgb,var(--t-rom) 45%,transparent);background:color-mix(in srgb,var(--t-rom) 10%,transparent)}
+.lgr-tag--warn{color:var(--t-cold);border-color:color-mix(in srgb,var(--t-cold) 45%,transparent)}
+.lgr-tag--item{font-size:11px;letter-spacing:.02em;text-transform:none;color:var(--text-2)}
 
-.lgr-notes{list-style:none;margin:0;padding:0}
-.lgr-note{display:grid;grid-template-columns:2.6em 1fr;gap:0 10px;padding:7px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
-.lgr-id{font-size:11px;font-variant-numeric:lining-nums;color:var(--nk,var(--ink-3));padding-top:2px;text-align:right;border-right:1px solid color-mix(in srgb,var(--nk,var(--ink-3)) 55%,transparent);padding-right:8px}
-.lgr-note--t{--nk:#79a8e0}.lgr-note--r{--nk:#b796de}.lgr-note--d{--nk:var(--t-cold)}
-.lgr-note--d:not(:has(.lgr-id)){grid-template-columns:1fr}
+.lgr-row--note{align-items:baseline;padding:5px 4px}
+.lgr-row--note .lgr-v{display:block;font-size:12px;line-height:1.55}
+.lgr-row--t{--rc:#6fd3ff}.lgr-row--r{--rc:#c792ea}.lgr-row--d{--rc:#ffd166}
+.lgr-row--scene{align-items:baseline;--rc:#6fd3ff}
+.lgr-row--audit{align-items:baseline;--rc:#ff8a7a;grid-template-columns:1.6em 1fr}
+.lgr-row--audit .lgr-v{display:block;font-size:11.5px}
+.lgr-grid+.lgr-grid{margin-top:6px}
+.lgr-cast{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.lgr-cast li{display:flex;align-items:center;gap:6px;min-width:0}
+.lgr-cast .lgr-dim{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.lgr-kv{display:grid;grid-template-columns:max-content 1fr;gap:5px 14px;margin:0}
-.lgr-kv dt{color:var(--ink-3);font-style:italic}
-.lgr-kv dd{margin:0;overflow-wrap:anywhere}
-.lgr-palette{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:5px 12px}
-.lgr-palette li{display:flex;align-items:center;gap:7px;min-width:0;font-size:13px}
-.lgr-palette b{font-weight:600}
-.lgr-palette .lgr-dim{font-size:11px;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lgr-swatch{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 0 0 2px var(--rule-2)}
-
-.lgr-field{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:7px 0;font-size:13px;border-bottom:1px solid var(--rule)}
-.lgr-field input[type=number]{width:4.5em;font-family:${SERIF};font-size:13px;color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--rule-2);padding:1px 4px;text-align:right}
-.lgr-field input[type=checkbox]{width:15px;height:15px;accent-color:var(--gold)}
+.lgr-field{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 2px;font-size:11.5px;color:var(--text-2);border-bottom:1px solid rgba(255,255,255,.05)}
+.lgr-field:last-child{border-bottom:0}
+.lgr-field input[type=number]{width:4.5em;font-family:${MONO};font-size:11.5px;color:var(--text);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);border-radius:4px;padding:2px 5px}
+.lgr-field input[type=checkbox]{width:15px;height:15px;accent-color:var(--accent)}
 .lgr-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 `;
 
@@ -524,9 +529,9 @@ function clampPos(x, y, width, height) {
 }
 function pillText(msg) {
   if (!msg || msg.totalTurns === 0)
-    return "\uD83D\uDCD3 Ledger";
+    return "LEDGER";
   const threads = msg.state.notes.filter((n) => n.kind === "T").length;
-  return `\uD83D\uDCD3 #${msg.totalTurns} · \uD83E\uDDF5 ${threads} · \uD83D\uDC9A ${msg.state.bonds.length}`;
+  return `LEDGER #${msg.totalTurns} · ${msg.state.bonds.length} BONDS · ${threads} THREADS`;
 }
 function setup(ctx) {
   const prefs = loadPrefs();

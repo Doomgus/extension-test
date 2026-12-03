@@ -53,11 +53,11 @@ function clampPos(x: number, y: number, width: number, height: number): { x: num
   };
 }
 
-/** One-line status for the collapsed pill, e.g. "📓 #12 · 🧵 3 · 💚 4". */
+/** One-line status for the title and collapsed pill, e.g. "LEDGER #12 · 4 BONDS · 3 THREADS". */
 export function pillText(msg: StateMsg | null): string {
-  if (!msg || msg.totalTurns === 0) return "📓 Ledger";
+  if (!msg || msg.totalTurns === 0) return "LEDGER";
   const threads = msg.state.notes.filter((n) => n.kind === "T").length;
-  return `📓 #${msg.totalTurns} · 🧵 ${threads} · 💚 ${msg.state.bonds.length}`;
+  return `LEDGER #${msg.totalTurns} · ${msg.state.bonds.length} BONDS · ${threads} THREADS`;
 }
 
 export function setup(ctx: SpindleFrontendContext) {
